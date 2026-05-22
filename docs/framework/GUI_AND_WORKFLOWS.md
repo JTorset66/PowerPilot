@@ -25,17 +25,22 @@ title label instead of native `FrameGadget()` or full overlay canvases. This is
 intentional: native frames repaint inconsistently inside the themed tab
 container, and full overlay canvases can block controls.
 
+Secondary popups follow the main window View scale, then recenter over the
+current main window frame and clamp to the active monitor work area. This keeps
+dialogs aligned with the app when the main window is moved, maximized, or
+scaled.
+
 ## Overview
 
-Shows current active PowerPilot plan, Windows power mode, battery state, Energy Saver state, latest action, concise CPU/GPU identity, display state/brightness, battery runtime/capacity summary, PowerPilot read/log cadence, startup controls, and the Windows/Light/Dark theme selector. The bottom controls include `Hide` and `Exit`.
+Shows current active PowerPilot plan, Windows power mode, battery state, Energy Saver state, latest action, concise CPU/GPU identity, display state/brightness, battery runtime/capacity summary, PowerPilot read/log cadence, startup controls, a `Keep screen on` display-awake checkbox, and the Windows/Light/Dark theme selector. Fast behavior checkboxes save through a short debounce and read the current gadget state when the timer fires, so rapid on/off clicks settle to the final visible state. `Keep screen on` uses Windows display/system-required execution state plus the same adaptive display-idle nudge used by the compare test, but it does not force or restore brightness. The bottom controls include `Hide` and `Exit`.
 
 ## Plans
 
-The user selects one of the three managed plans and edits AC/DC processor behavior. `Save plan` writes the plan to Windows, and `Defaults` restores the selected plan's default values. The plan list keeps Plan and Installed narrow and gives Purpose the remaining width so the descriptions are readable at normal window scale.
+The user can enable `Use PowerPilot plans` to let Windows power mode activate the three managed plans, or disable it to leave standard Windows plans active while PowerPilot observes and logs. A small rotating circle replaces the checkbox while plan activation is running. Normal toggles activate existing plans without rewriting all managed plans; full refresh is reserved for install, hidden startup, and settings-save paths. Plan switches preserve the current display brightness for the active AC/DC source before activating the target scheme, so an old plan brightness value does not force the screen to 100%. When a PowerPilot plan is actually active, the plan list selects that active plan and the editor follows it. When disabled, the managed-plan list, plan tuning controls, and managed-plan Battery Saver/Low Battery Guard controls are ghosted because they do not apply to the active standard Windows plan. The user selects one of the three managed plans and edits AC/DC processor behavior while plan use is enabled. `Save plan` writes the plan to Windows, and `Defaults` restores the selected plan's default values. The plan list uses static Plan, Installed, and Purpose labels instead of the native list header so header text does not change color on hover. The plan list keeps Plan and Installed narrow and gives Purpose the remaining width so the descriptions are readable at normal window scale.
 
 ## Battery Saver
 
-Centralizes Windows Energy Saver, low/reserve/critical battery thresholds, low/critical battery actions, background throttling, deep idle saver, and normal-plan restore-on-exit. Reserve is a Windows warning level only; actions happen at Low and Critical. These settings are written to PowerPilot-owned plans while the app runs; on app exit PowerPilot can switch back to the last normal Windows plan it saw.
+Centralizes Windows Energy Saver, low/reserve/critical battery thresholds, low/critical battery actions, background throttling, deep idle saver, and normal-plan restore-on-exit. `Throttle background` and `Deep idle saver` use the same fast final-state debounce as the Overview behavior checkboxes. When `Throttle background` is enabled, PowerPilot can also auto-request Efficiency mode for non-foreground background processes above about 1% CPU, but only while `PowerPilot Battery` is active and Energy Saver is on. Energy Saver and low-battery guard values can follow the saved normal Windows plan where that has a clear Windows counterpart. Reserve is a Windows warning level only; actions happen at Low and Critical. These settings are written to PowerPilot-owned plans while plan use is enabled; inactive dependent controls and labels are ghosted together. On app exit PowerPilot can switch back to the last normal Windows plan it saw.
 
 ## Battery Graph
 
@@ -45,7 +50,7 @@ Graph markers use compact letters: `Z` sleep/suspend, `H` hibernate, `W` wake, `
 
 ## PowerPilot Log
 
-Shows retained CSV rows with configurable visible columns. Copy buttons export visible rows or full CSV data. Column widths are saved.
+Shows retained CSV rows with configurable visible columns. The log keeps separate row types because each one feeds different behavior: `battery` rows feed graph/math, `event` rows feed power markers and session breaks, `app` rows mark app lifecycle without becoming PC power events, `screen` rows track display state, `energy` rows track Energy Saver changes, and `test` rows record Battery Test/comparison steps. The visible `Markers` checkbox hides or shows non-sample marker rows. Copy buttons export visible rows or full CSV data. Column widths are saved.
 
 ## Battery Stats
 
@@ -53,24 +58,36 @@ Shows latest event, today's battery summary, sleep/off loss summary, visible col
 
 ## Power Use
 
-Estimates app battery cost from process CPU time normalized to total logical CPU capacity over a 60-second live window plus a user-selected average window. It is an estimate, not a hardware power meter.
+Estimates app battery cost from process CPU time normalized to total logical CPU capacity over a 60-second live window plus a user-selected average window. It is an estimate, not a hardware power meter. The Idle Checks text points users toward same-brightness log baselines, screen/Energy Saver/update/app rows, and a reboot-plus-idle retest when both standard Windows and PowerPilot plans sit about 1 W or more above a known good baseline. The `Processes` button opens a themed Process Handling popup that samples live process CPU use with an in-popup spinner, hides PowerPilot itself, lists accessible processes even when CPU use is near zero, and uses a wider custom canvas table instead of a native list. Opening the popup starts a temporary elevated helper through one UAC approval; checkbox actions use that helper while the popup is open, and closing the popup tells the helper to exit. Slowed rows appear first alphabetically, followed by a divider and other processes sorted by CPU use. `User slow` and `Keep off` are the only checkbox columns because they are the only user actions. `User slow` requests Windows Efficiency mode/EcoQoS for that running process; `Keep off` prevents PowerPilot automatic slowing for that process. `Auto`, `Other`, and `State` are observed status columns, and a dash in `User slow` means that manual action is not available for that row. The footer counts visible auto/user/external slowed rows. The popup follows the main window View scale.
 
 ## Battery Test
 
 Battery Test has four areas:
 
-- Workflow: explains the three choices, shows mode/phase/elapsed time, and holds the workflow buttons.
+- Workflow: explains the manual, compare, and calibration choices, shows mode/phase/elapsed time, and holds the workflow buttons.
 - Live Windows Readings: battery percent, remaining mWh, watts, estimate, and the next expected user action.
 - Report and Log: explains that BATTERY TEST log rows are written, exposes report buttons, and shows a short on-screen summary.
 - Calibration Drain Helper: explains that Auto uses local CPU load during calibration/test workflows, shows the target time, auto control, telemetry mode, and live load state.
 
 ### Manual Discharge Test
 
-1. User clicks `Manual test`.
-2. PowerPilot starts a test log and prompts through guide text.
-3. User unplugs to discharge.
-4. User plugs in again to track charge recovery.
-5. User clicks `End` to freeze the summary.
+1. User clicks `Manual`.
+2. PowerPilot requires the laptop to be on battery.
+3. PowerPilot records discharge until the user ends the test or plugs in.
+4. Plugging in stops and resets the manual test.
+
+### Plan Comparison Test
+
+1. User clicks `Compare`.
+2. PowerPilot requires the laptop to be on battery and opens a popup with instructions, stage text, and a countdown with seconds.
+3. `Settle` and `Record` are saved minute settings. Defaults are 5 minutes to settle and 10 minutes to record each plan, for a 30-minute quick comparison.
+4. PowerPilot disables PowerPilot plans, lets standard Windows plans settle, then measures standard Windows-plan draw.
+5. PowerPilot enables PowerPilot plans, lets PowerPilot plans settle, then measures PowerPilot-plan draw.
+6. The popup and Battery Test summary show the watt difference. Positive delta means PowerPilot used less.
+7. PowerPilot logs each stage, plan activation cycle, selected timing, result, and recommendation as `BATTERY TEST` rows.
+8. The comparison captures the starting brightness, uses `SetThreadExecutionState` display/system required flags, reapplies the captured brightness after compare plan switches/display resets, checks for manual brightness changes, and uses an adaptive display-idle nudge. PowerPilot resets the display idle timer at each stage change, then nudges shortly before the active plan would dim or turn off the panel, so the screen stays on at the starting brightness without frequent artificial input. If brightness changes during the run, the comparison stops and logs the reason.
+9. Result text and saved reports include whether Energy Saver was on and what brightness was measured for each half. The saved report adds a recommendation: brightness or Energy Saver mismatches ask for a rerun; tied or high results point users toward platform/display idle drift instead of plan settings alone.
+10. Plugging in stops, resets, and restores the previous plan-follow setting.
 
 ### Vendor Calibration Detected
 

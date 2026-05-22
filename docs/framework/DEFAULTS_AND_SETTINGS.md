@@ -7,17 +7,20 @@ PowerPilot loads defaults first, then overlays `%APPDATA%\PowerPilot\settings.in
 | Setting | Default |
 | --- | --- |
 | Start with Windows | On |
+| Use PowerPilot plans | On |
 | Keep settings on reinstall | Off |
+| Keep screen on | Off |
 | Throttle background | On |
 | Deep idle saver | On |
 | Energy Saver mode | Follow Windows |
 | Energy Saver threshold | 20% |
 | Energy Saver brightness | 70% |
+| Battery levels | Follow Windows |
 | Low battery warning | 10% |
 | Reserve battery level | 7% |
 | Critical battery level | 5% |
-| Low battery action | Do nothing |
-| Critical battery action | Sleep |
+| Low battery action | Follow Windows |
+| Critical battery action | Follow Windows |
 | Restore normal plan on exit | On |
 | Show tips | On |
 | Last selected plan | `PowerPilot Balanced` |
@@ -28,7 +31,7 @@ PowerPilot loads defaults first, then overlays `%APPDATA%\PowerPilot\settings.in
 | --- | --- |
 | Log samples | On |
 | Log every | 5 min |
-| Refresh | 5 sec |
+| Detailed read | 60 sec |
 | Empty at | 0% |
 | Full at | 100% |
 | Use charge limit | Off |
@@ -41,6 +44,8 @@ PowerPilot loads defaults first, then overlays `%APPDATA%\PowerPilot\settings.in
 | Battery graph window | 24 h |
 | Graph markers | On |
 | Lenovo/drain helper target | 120 min |
+| Compare settle | 5 min |
+| Compare record | 10 min |
 
 ## Log Column Defaults
 
@@ -87,23 +92,24 @@ PowerPilot defines three fixed plans. The values are stored per plan and may be 
 
 | Field | AC | DC |
 | --- | ---: | ---: |
-| EPP | 90 | 100 |
+| EPP | 70 | 95 |
 | Boost mode | 0 | 0 |
-| Max processor state | 65 | 30 |
-| Max frequency MHz | 2200 | 1100 |
+| Max processor state | 70 | 45 |
+| Max frequency MHz | 2200 | 1400 |
 | Cooling | 0 | 0 |
 
 Additional hidden Battery plan policy:
 
 - Power plan personality: Balanced-derived for Modern Standby compatibility. The Maximum and Balanced plans use the same Balanced-derived personality for the same visibility reason; their performance character comes from the other plan settings.
+- Active-use CPU policy deliberately crawls on battery to reduce spikes during normal use: EPP 70 on AC and 95 on DC, boost disabled, passive cooling, 70% AC max CPU with a 2200 MHz cap, 45% DC max CPU with a 1400 MHz cap, 10% minimum parked cores for the main processor class, 90% increase threshold, 60% decrease threshold, 3 increase-time checks, and 1 decrease-time check.
 - Device idle: Power savings on AC and DC.
-- GPU preference: Low Power on AC and DC.
+- GPU preference: default on AC, Low Power on DC.
 - PCI Express link state: Maximum Power Savings on AC and DC.
-- Standby networking: Managed by Windows on AC, disabled on DC.
-- Disconnected Standby: Normal on AC, aggressive on DC.
-- Display off: 15 minutes on AC, 5 minutes on DC.
-- Disk idle: never on AC, 5 minutes on DC.
-- Sleep: never on AC, 15 minutes on DC.
+- Standby networking: enabled on AC, managed by Windows on DC.
+- Disconnected Standby: Normal on AC and DC.
+- Display off: 5 minutes on AC, 3 minutes on DC.
+- Disk idle: 30 seconds on AC and DC.
+- Sleep: 5 minutes on AC, 3 minutes on DC.
 - Hibernate: never on AC, 30 minutes on DC.
 - Wake timers: enabled on AC, disabled on DC.
 - Reserve battery level is written with the raw Windows reserve setting GUID because the short alias is not present on every system.

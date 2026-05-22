@@ -375,7 +375,7 @@ Last updated: $today
 
 ## Verified build state
 
-- Source file compiled successfully: PowerPilot_V1.2.pb
+- Source file compiled successfully: PowerPilot_V1.3.pb
 - Main build artifact verified: $($ExeInfo.RelativePath)
 - Installer assembly verified: $($SetupInfo.RelativePath)
 
@@ -393,7 +393,7 @@ Latest verified artifact details:
 ## Current feature notes
 
 - Control keeps only the Maximum, Balanced, and Battery plans.
-- The tray app follows Windows power mode: Best performance, Balanced, or Best power efficiency.
+- The tray app observes Windows power mode and can map it to PowerPilot plans.
 - Plan creation refreshes PowerPilot plans from the current non-PowerPilot Windows plan when one is selected.
 - CPU information comes from CPUID inline assembly.
 - GPU names come from Windows display adapter enumeration plus CPU-based iGPU resolution, without helpers.
@@ -505,7 +505,7 @@ $snapshotSummary
 ## Feature reminders
 
 - PowerPilot keeps only the Maximum, Balanced, and Battery plans.
-- PowerPilot follows Windows power mode and maps it to Maximum, Balanced, or Battery.
+- PowerPilot optionally maps Windows power mode to Maximum, Balanced, or Battery.
 - PowerPilot no longer uses temperature, package-power telemetry, or helper executables.
 - GPU names come from Windows display adapter enumeration plus CPU-based iGPU resolution.
 "@
@@ -590,7 +590,7 @@ $capturedChat
 }
 
 function Sync-InnoAppVersion {
-    $sourcePath = Join-Path $repoRoot "PowerPilot_V1.2.pb"
+    $sourcePath = Join-Path $repoRoot "PowerPilot_V1.3.pb"
     $installerPath = Join-Path $repoRoot "powerpilot.iss"
     $sourceText = Get-Content -LiteralPath $sourcePath -Raw
 

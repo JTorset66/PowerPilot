@@ -4,7 +4,7 @@ This document describes how release binaries for PowerPilot are built, reviewed,
 
 Current status:
 
-- Current release target: `v1.2`.
+- Current release target: `v1.3.YYMM.minute-of-month`.
 - Public publisher and Microsoft Store developer name: Dofta.
 - SignPath Foundation onboarding is not currently active. The free SignPath route was prepared for, but it is not approved/integrated for this release state.
 - Until a trusted signing path is approved and integrated, published binaries may be unsigned or signed through a separate trusted Windows code-signing setup controlled by the project maintainer.
@@ -28,7 +28,7 @@ Only binaries built from this repository and maintained by this project may be s
 - Release artifacts must be built from source in this repository.
 - Builds should be produced by an automated workflow on a controlled Windows runner with PureBasic and Inno Setup installed.
 - Release tags should use the format `v*`.
-- Tagged release builds should use a four-part numeric version after `v`, matching `#AppVersion$` and the published artifact names.
+- Tagged release builds must include the build number after `v`, matching `#AppVersion$` and the published artifact names.
 - Build scripts, installer scripts, and workflow definitions are part of the trusted source and must be reviewed with the same care as application code.
 - Every signing event must correspond to a release build, release candidate, or explicit maintainer-run verification build.
 

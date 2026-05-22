@@ -1,6 +1,6 @@
 EnableExplicit
 
-; PowerPilot v1.2
+; PowerPilot v1.3
 ; PureBasic-only Windows power-plan manager with local CPU/GPU identification.
 ; Copyright: Dofta.
 ;
@@ -16,19 +16,21 @@ EnableExplicit
 ;
 ; Source layout:
 ; - Constants, structures, globals, and forward declarations.
-; - Settings and fixed-plan model.
-; - Battery telemetry, retained PowerPilot log, graph, and estimates.
-; - Windows power APIs, powercfg integration, and managed plan install/apply.
+; - Settings, fixed-plan model, battery telemetry, retained log, and estimates.
+; - Heavy feature regions are split into XIncludeFile units:
+;   PowerPilot_BatteryTest.pb, PowerPilot_PlanProcessPowerApi.pb,
+;   PowerPilot_ThemeAndPopups.pb, PowerPilot_DisplayAndGraph.pb, and
+;   PowerPilot_ProcessHandlingCanvas.pb.
 ; - Hardware summary helpers for CPU/GPU display text.
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.2.2605.23851"
+#AppVersion$         = "1.3.2605.31162"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
 #SettingsFileName$   = "settings.ini"
-#SettingsVersion     = 24
+#SettingsVersion     = 35
 #TrayTooltip$        = #AppFullName$
 
 ; PowerPilot owns exactly three Windows plans. The old "Codex" prefix is kept
@@ -41,9 +43,9 @@ EnableExplicit
 
 ; Windows power-mode overlay GUIDs. Balanced is the all-zero overlay GUID used
 ; by Windows when no explicit performance/efficiency overlay is selected.
-; The overlay is observed, then mapped to one of the three managed plans. The
-; program intentionally does not expose a manual "activate this plan" button,
-; because Windows power mode is the user-facing selector.
+; The overlay is observed, then mapped to one of the three managed plans when
+; PowerPilot plan use is enabled. Windows power mode remains the user-facing
+; selector.
 #PowerModeEfficiency$ = "961cc777-2547-4f9d-8174-7d86181b8a7a"
 #PowerModeBalanced$   = "00000000-0000-0000-0000-000000000000"
 #PowerModePerformance$ = "ded574b5-45a0-4f42-8737-46345c09c238"
@@ -53,7 +55,8 @@ EnableExplicit
 ; Battery plan can force Energy Saver while Maximum/Balanced can still follow
 ; the regular Windows threshold.
 #EnergySaverFollowWindows = 0
-#EnergySaverPowerPilotControlled = 1
+#EnergySaverAutomaticThreshold = 1
+#EnergySaverPowerPilotControlled = 2
 #EnergySaverWindowsThreshold = 20
 #EnergySaverDefaultBrightness = 70
 #EnergySaverSubgroup$ = "de830923-a562-41af-a086-e3a2c6bad2da"
@@ -97,6 +100,9 @@ EnableExplicit
 #DiskIdleSetting$ = "DISKIDLE"
 #DisplaySubgroup$ = "SUB_VIDEO"
 #DisplayIdleSetting$ = "VIDEOIDLE"
+#DisplayDimIdleSetting$ = "17aaa29b-8b43-4b94-aafe-35f64daaf1ee"
+#DisplayBrightnessSetting$ = "VIDEONORMALLEVEL"
+#DisplayDimBrightnessSetting$ = "f1fbfde2-a960-4165-9f88-50667911ce96"
 #SleepSubgroup$ = "SUB_SLEEP"
 #SleepIdleSetting$ = "STANDBYIDLE"
 #HibernateIdleSetting$ = "HIBERNATEIDLE"
@@ -104,15 +110,31 @@ EnableExplicit
 #WakeTimersDisabled = 0
 #WakeTimersEnabled = 1
 
-#BatteryPlanDisplayAcSeconds = 900
-#BatteryPlanDisplayDcSeconds = 300
-#BatteryPlanDiskDcSeconds = 300
-#BatteryPlanSleepDcSeconds = 900
+#BatteryPlanDisplayAcSeconds = 300
+#BatteryPlanDisplayDcSeconds = 180
+#BatteryPlanDiskSeconds = 30
+#BatteryPlanSleepAcSeconds = 300
+#BatteryPlanSleepDcSeconds = 180
 #BatteryPlanHibernateDcSeconds = 1800
+#BatteryPlanCrawlAcEpp = 70
+#BatteryPlanCrawlDcEpp = 95
+#BatteryPlanCrawlBoostMode = 0
+#BatteryPlanCrawlAcMaxState = 70
+#BatteryPlanCrawlDcMaxState = 45
+#BatteryPlanCrawlAcFreqMHz = 2200
+#BatteryPlanCrawlDcFreqMHz = 1400
+#BatteryPlanCrawlCooling = 0
+#BatteryPlanCrawlCoreParkingMin = 10
+#BatteryPlanCrawlClassCoreParkingMin = 0
+#BatteryPlanCrawlIncreaseThreshold = 90
+#BatteryPlanCrawlDecreaseThreshold = 60
+#BatteryPlanCrawlIncreaseTime = 3
+#BatteryPlanCrawlDecreaseTime = 1
 #BatteryLowWarningDefaultPercent = 10
 #BatteryReserveDefaultPercent = 7
 #BatteryCriticalDefaultPercent = 5
 #BatteryReserveLevelSetting$ = "f3c5027d-cd16-4930-aa6b-90db844a8f00"
+#BatteryActionFollowWindows = -1
 #BatteryActionDoNothing = 0
 #BatteryActionSleep = 1
 #BatteryActionHibernate = 2
@@ -126,6 +148,9 @@ EnableExplicit
 #EDD_GET_DEVICE_INTERFACE_NAME = 1
 
 #WindowMain = 1
+#WindowBatteryCompare = 2
+#WindowThemedNotice = 3
+#WindowProcessHandling = 4
 #MainWindowBaseWidth = 760
 #MainWindowBaseHeight = 560
 #MainWindowMinScale = 0.585
@@ -142,6 +167,19 @@ EnableExplicit
 #TimerBatterySettingsApply = 2
 #TimerDeferredShowRefresh = 3
 #TimerThemeApply = 4
+#TimerPlanFollowStart = 5
+#TimerPlanFollowPoll = 6
+#TimerBatteryCompare = 7
+#TimerToolTipsStart = 8
+#TimerAutoStartStart = 9
+#TimerKeepSettingsStart = 10
+#TimerThrottleStart = 11
+#TimerDeepIdleStart = 12
+#TimerProcessScanFinish = 13
+#TimerHighCpuThrottleFinish = 14
+#TimerProcessScanSpinner = 15
+#TimerScreenAwakeStart = 16
+#TimerScreenAwakeNudge = 17
 #RefreshVisibleMs = 5000
 #RefreshBatteryTestTabMs = 1000
 #RefreshHiddenMs = 30000
@@ -150,8 +188,21 @@ EnableExplicit
 #ShowFromTrayRefreshDelayMs = 1000
 #ShowFromTrayFreshDisplayMs = 60000
 #BatterySettingsApplyDelayMs = 1500
+#PlanFollowStartDelayMs = 250
+#PlanFollowPollMs = 120
+#PlanFollowWorkerTimeoutMs = 300000
+#ToolTipsStartDelayMs = 100
 #ProgramTimeoutMs = 10000
 #ThrottleScanMs = 30000
+#ProcessHandlingSampleMs = 2000
+#ProcessHandlingSpinnerMs = 100
+#ProcessHandlingMaxRows = 80
+#ProcessEcoWorkerPollMs = 50
+#ProcessEcoWorkerCommandTimeoutMs = 6000
+#ProcessEcoWorkerIdleTimeoutMs = 3600000
+#HighCpuThrottleSampleMs = 2000
+#HighCpuThrottleScanMs = 30000
+#HighCpuThrottleThresholdPercent = 1.0
 
 ; Battery graph/log sizing. The CSV retention cap is the source of truth for
 ; how much history the PowerPilot Log tab and startup graph reload can show.
@@ -163,14 +214,29 @@ EnableExplicit
 #BatteryGraphLongAppGapSeconds = 3600
 #BatteryStaticRefreshSeconds = 86400
 #BatteryDefaultLogMinutes = 5
-#BatteryDefaultRefreshSeconds = 5
+#BatteryDefaultRefreshSeconds = 60
 #BatteryHiddenRefreshSeconds = 300
 #BatteryAverageMinSeconds = 300
 #BatteryDuplicateEventSeconds = 10
 #BatteryShutdownRequestGraceSeconds = 120
 #BatteryChargeLearningCap = 32
 #BatteryWmiTimeoutMs = 15000
+#BatteryLogRowBattery$ = "battery"
+#BatteryLogRowEvent$ = "event"
+#BatteryLogRowApp$ = "app"
+#BatteryLogRowScreen$ = "screen"
+#BatteryLogRowEnergy$ = "energy"
+#BatteryLogRowTest$ = "test"
 #BatteryTestSampleSeconds = 60
+#BatteryCompareDefaultIdleMinutes = 5
+#BatteryCompareDefaultMeasureMinutes = 10
+#BatteryCompareMinIdleMinutes = 1
+#BatteryCompareMaxIdleMinutes = 60
+#BatteryCompareMinMeasureMinutes = 1
+#BatteryCompareMaxMeasureMinutes = 240
+#BatteryCompareDisplayNudgeLeadSeconds = 5
+#BatteryCompareBrightnessCheckSeconds = 30
+#BatteryCompareBrightnessTolerancePercent = 2
 #BatteryAutoDrainAdjustSeconds = 10
 #BatteryDrainHelperTraceSeconds = 10
 #BatteryCalibrationDefaultDrainMinutes = 120
@@ -194,6 +260,13 @@ EnableExplicit
 #BatteryPhaseCharging = 2
 #BatteryPhasePluggedDischargingCalibration = 3
 #BatteryPhasePluggedIdleOrFull = 4
+
+#BatteryCompareInactive = 0
+#BatteryCompareStandardIdle = 1
+#BatteryCompareStandardMeasure = 2
+#BatteryComparePowerPilotIdle = 3
+#BatteryComparePowerPilotMeasure = 4
+#BatteryCompareComplete = 5
 
 #BatteryUseScreenOff = 1
 #BatteryUseLowBrightness = 2
@@ -239,6 +312,7 @@ EnableExplicit
 #SW_RESTORE = 9
 #GWL_WNDPROC = -4
 #GWL_STYLE = -16
+#LVS_NOCOLUMNHEADER = $4000
 #TCS_FLATBUTTONS = $0008
 #TCS_BUTTONS = $0100
 #TCS_OWNERDRAWFIXED = $2000
@@ -278,8 +352,8 @@ EnableExplicit
 #ERROR_SUCCESS = 0
 #REG_DWORD = 4
 
-; Process and EcoQoS constants. These are deliberately minimal so PowerPilot
-; can throttle only safe background maintenance processes without a helper exe.
+; Process and EcoQoS constants. These stay deliberately minimal; the Process
+; Handling popup can launch a temporary elevated copy of PowerPilot as a helper.
 #TH32CS_SNAPPROCESS = $00000002
 #PROCESS_TERMINATE = $0001
 #PROCESS_SET_INFORMATION = $0200
@@ -287,7 +361,21 @@ EnableExplicit
 #ProcessPowerThrottling = 4
 #PROCESS_POWER_THROTTLING_CURRENT_VERSION = 1
 #PROCESS_POWER_THROTTLING_EXECUTION_SPEED = $1
+#TOKEN_QUERY = $0008
+#TokenElevation = 20
 #INVALID_HANDLE_VALUE = -1
+#ES_SYSTEM_REQUIRED = $00000001
+#ES_DISPLAY_REQUIRED = $00000002
+#ES_CONTINUOUS = $80000000
+#MOUSEEVENTF_MOVE = $0001
+#MONITOR_DEFAULTTONEAREST = 2
+
+Structure PowerPilotMonitorInfo
+  cbSize.l
+  rcMonitor.RECT
+  rcWork.RECT
+  dwFlags.l
+EndStructure
 
 Prototype.i PowerGetActiveSchemeProto(userRoot.i, *activeScheme)
 Prototype.i PowerSetActiveSchemeProto(userRoot.i, *schemeGuid)
@@ -329,6 +417,9 @@ Enumeration 200
   #GadgetOverviewRuntime
   #GadgetOverviewPowerPilot
   #GadgetPlanList
+  #GadgetPlanListHeaderPlan
+  #GadgetPlanListHeaderInstalled
+  #GadgetPlanListHeaderPurpose
   #GadgetPlanSummary
   #GadgetPlanAcEpp
   #GadgetPlanDcEpp
@@ -342,14 +433,18 @@ Enumeration 200
   #GadgetPlanDcCooling
   #GadgetPlanSave
   #GadgetPlanReset
+  #GadgetUsePowerPilotPlans
+  #GadgetPlanFollowBusy
   #GadgetAutoStart
   #GadgetKeepSettings
+  #GadgetKeepScreenAwake
   #GadgetThrottleMaintenance
   #GadgetDeepIdleSaver
   #GadgetEnergySaverMode
   #GadgetEnergySaverThreshold
   #GadgetEnergySaverBrightnessEnabled
   #GadgetEnergySaverBrightness
+  #GadgetBatteryFollowWindowsLevels
   #GadgetBatteryLowWarningPercent
   #GadgetBatteryReservePercent
   #GadgetBatteryLowAction
@@ -416,6 +511,13 @@ Enumeration 200
   #GadgetBatteryTestEstimate
   #GadgetBatteryTestElapsed
   #GadgetBatteryTestStart
+  #GadgetBatteryCompareTest
+  #GadgetBatteryCompareIdleLabel
+  #GadgetBatteryCompareIdleMinutes
+  #GadgetBatteryCompareIdleUnit
+  #GadgetBatteryCompareMeasureLabel
+  #GadgetBatteryCompareMeasureMinutes
+  #GadgetBatteryCompareMeasureUnit
   #GadgetBatteryTestLenovo
   #GadgetBatteryTestEnd
   #GadgetBatteryTestCopy
@@ -431,10 +533,17 @@ Enumeration 200
   #GadgetBatteryLoadAutoStatus
   #GadgetBatteryLoadTestMode
   #GadgetBatteryLoadNote
+  #GadgetBatteryCompareInfo
+  #GadgetBatteryCompareStage
+  #GadgetBatteryCompareCountdown
+  #GadgetBatteryCompareCancel
+  #GadgetThemedNoticeMessage
+  #GadgetThemedNoticeOk
   #GadgetPowerUseSummary
   #GadgetPowerUseStatus
   #GadgetPowerUseInterpretation
   #GadgetPowerUseIdleChecklist
+  #GadgetProcessHandlingButton
   #GadgetAboutPurpose
   #GadgetAboutOperation
   #GadgetAboutData
@@ -444,6 +553,41 @@ Enumeration 200
   #GadgetAboutOpenReadme
   #GadgetAboutOpenLicense
   #GadgetAboutBoundaries
+  #GadgetPlanLabelNote
+  #GadgetPlanHeaderAc
+  #GadgetPlanHeaderDc
+  #GadgetPlanLabelEnergy
+  #GadgetPlanLabelBoost
+  #GadgetPlanLabelMaxCpu
+  #GadgetPlanLabelFreq
+  #GadgetPlanLabelCooling
+  #GadgetPlanHeaderCoolingAc
+  #GadgetPlanHeaderCoolingDc
+  #GadgetEnergySaverSectionLabel
+  #GadgetEnergySaverModeLabel
+  #GadgetEnergySaverThresholdLabel
+  #GadgetEnergySaverThresholdPercent
+  #GadgetEnergySaverBrightnessPercent
+  #GadgetBatteryGuardSectionLabel
+  #GadgetBatteryLowWarningLabel
+  #GadgetBatteryLowWarningPercentLabel
+  #GadgetBatteryCriticalLabel
+  #GadgetBatteryCriticalPercentLabel
+  #GadgetBatteryReserveLabel
+  #GadgetBatteryReservePercentLabel
+  #GadgetBatteryLowActionLabel
+  #GadgetBatteryCriticalActionLabel
+  #GadgetBatteryReserveActionNote
+  #GadgetBatteryReserveHelper
+  #GadgetBatteryLogEveryLabel
+  #GadgetBatteryLogEveryUnit
+  #GadgetBatteryLimiterPercentLabel
+  #GadgetProcessHandlingInfo
+  #GadgetProcessHandlingStatus
+  #GadgetProcessHandlingList
+  #GadgetProcessHandlingSpinner
+  #GadgetProcessHandlingRefresh
+  #GadgetProcessHandlingClose
 EndEnumeration
 
 ; CPUID returns four 32-bit registers; q is used here to make bit operations
@@ -480,9 +624,11 @@ EndStructure
 Structure AppSettings
   ; Startup, installer, and UI preferences.
   AutoStartWithApp.i
+  UsePowerPilotPlans.i
   KeepSettingsOnReinstall.i
   ThrottleMaintenance.i
   DeepIdleSaver.i
+  KeepScreenAwake.i
   ShowToolTips.i
   ThemeMode.i
 
@@ -493,6 +639,7 @@ Structure AppSettings
   EnergySaverThreshold.i
   EnergySaverBrightnessEnabled.i
   EnergySaverBrightness.i
+  BatteryFollowWindowsLevels.i
   BatteryLowWarningPercent.i
   BatteryReservePercent.i
   BatteryLowAction.i
@@ -519,6 +666,8 @@ Structure AppSettings
 
   ; Battery Test and graph presentation.
   BatteryCalibrationDrainMinutes.i
+  BatteryCompareIdleMinutes.i
+  BatteryCompareMeasureMinutes.i
   BatteryGraphHours.i
   BatteryGraphShowMarkers.i
 
@@ -586,6 +735,21 @@ Structure BatteryTelemetry
   EstimateLowConfidence.i
   LowBatteryPlateau.i
   Phase.i
+EndStructure
+
+; Cheap Windows power status is used as a fast state probe between detailed
+; battery-driver reads. It is not precise enough for watts or mWh calculations.
+Structure CheapPowerStatus
+  Valid.i
+  AcKnown.i
+  Connected.i
+  ChargingKnown.i
+  Charging.i
+  PercentValid.i
+  Percent.i
+  RuntimeValid.i
+  RuntimeMinutes.i
+  SystemStatusFlag.i
 EndStructure
 
 ; The graph keeps the battery state needed to color each interval. Event/app
@@ -693,6 +857,27 @@ Structure ProcessPowerThrottlingState
   Version.l
   ControlMask.l
   StateMask.l
+EndStructure
+
+Structure PowerPilotTokenElevation
+  TokenIsElevated.l
+EndStructure
+
+Structure ProcessHandlingSample
+  Pid.i
+  Name.s
+  CpuTime100Ns.q
+  CpuReadable.i
+EndStructure
+
+Structure ProcessHandlingRow
+  Pid.i
+  Name.s
+  CpuSeconds.d
+  CpuPercent.d
+  EcoState.i
+  SortKey.s
+  Status.s
 EndStructure
 
 Structure GuidValue
@@ -819,6 +1004,28 @@ Global gRefreshTimerActive.i
 Global gBatterySettingsApplyPending.i
 Global gDeferredShowRefreshActive.i
 Global gThemeApplyPending.i
+Global gPlanFollowBusy.i
+Global gPlanFollowApplyPending.i
+Global gPlanFollowRequestedUse.i
+Global gPlanFollowSpinnerIndex.i
+Global gPlanFollowWorker.i
+Global gPlanFollowWorkerRequestedUse.i
+Global gPlanFollowWorkerStartTick.q
+Global gToolTipsApplyPending.i
+Global gToolTipsRequestedEnabled.i
+Global gAutoStartApplyPending.i
+Global gAutoStartRequestedEnabled.i
+Global gKeepSettingsApplyPending.i
+Global gKeepSettingsRequestedEnabled.i
+Global gThrottleApplyPending.i
+Global gThrottleRequestedEnabled.i
+Global gDeepIdleApplyPending.i
+Global gDeepIdleRequestedEnabled.i
+Global gScreenAwakeApplyPending.i
+Global gScreenAwakeRequestedEnabled.i
+Global gScreenAwakeActive.i
+Global gScreenAwakeLastDisplayNudge.q
+Global gScreenAwakeDisplayNudgeInterval.q
 Global gLastWindowDisplayPrepareTick.q
 
 ; UI scaling uses the original gadget rectangles captured after construction.
@@ -839,6 +1046,7 @@ Global gThemeBackColor.i = RGB(240, 240, 240)
 Global gThemeFieldBackColor.i = RGB(255, 255, 255)
 Global gThemeTextColor.i = RGB(0, 0, 0)
 Global gThemeSubtleTextColor.i = RGB(70, 70, 70)
+Global gThemeDisabledTextColor.i = RGB(120, 120, 120)
 Global gThemeBorderColor.i = RGB(160, 160, 160)
 Global gThemeAccentColor.i = RGB(0, 95, 184)
 Global gThemeTabSelectedColor.i = RGB(255, 255, 255)
@@ -881,6 +1089,33 @@ Global gLastObservedPowerModeGuid$
 Global gMaintenanceThrottleActive.i
 Global gLastMaintenanceThrottleScan.q
 Global gSelfEcoThrottleActive.i
+Global gHighCpuThrottleSampling.i
+Global gHighCpuThrottleStartTick.q
+Global gHighCpuThrottleLastScan.q
+Global NewList gHighCpuThrottleStartSamples.ProcessHandlingSample()
+Global NewMap gHighCpuAutoThrottlePids.i()
+Global NewMap gProcessEcoThrottleUserPids.i()
+Global NewMap gProcessEcoThrottleOptOutPids.i()
+Global gProcessHandlingScanning.i
+Global gProcessHandlingPopulating.i
+Global gProcessHandlingStartTick.q
+Global gProcessHandlingSpinnerIndex.i
+Global gProcessHandlingLastNativeSeen.i
+Global gProcessHandlingLastListed.i
+Global gProcessHandlingLastCpuUnreadable.i
+Global gProcessHandlingLastFallbackUsed.i
+Global NewList gProcessHandlingStartSamples.ProcessHandlingSample()
+Global NewList gProcessHandlingRows.ProcessHandlingRow()
+Global Dim gProcessHandlingRowPid.i(#ProcessHandlingMaxRows)
+Global Dim gProcessHandlingRowName.s(#ProcessHandlingMaxRows)
+Global gProcessHandlingRowCount.i
+Global gProcessHandlingScrollRow.i
+Global gCurrentProcessElevationKnown.i
+Global gCurrentProcessElevated.i
+Global gProcessEcoWorkerToken$
+Global gProcessEcoWorkerDirectory$
+Global gProcessEcoWorkerLaunchTried.i
+Global gProcessEcoWorkerLaunchFailed.i
 
 ; Battery samples, retained-log reload state, and break/event arrays. Sleep,
 ; hibernate, shutdown, startup, and app lifecycle rows are represented as
@@ -937,6 +1172,29 @@ Global gBatteryTestLenovoSawPluggedDrain.i
 Global gBatteryTestLenovoSawCharging.i
 Global gBatteryTestWorkflow$
 Global gBatteryTestReportPath$
+Global gBatteryCompareStage.i
+Global gBatteryCompareStageStart.q
+Global gBatteryCompareStageEnd.q
+Global gBatteryCompareOriginalUsePlans.i
+Global gBatteryCompareStandardStartMWh.d
+Global gBatteryCompareStandardEndMWh.d
+Global gBatteryComparePowerPilotStartMWh.d
+Global gBatteryComparePowerPilotEndMWh.d
+Global gBatteryCompareStandardSeconds.q
+Global gBatteryComparePowerPilotSeconds.q
+Global gBatteryCompareLastRefresh.q
+Global gBatteryCompareLastDisplayNudge.q
+Global gBatteryCompareDisplayNudgeInterval.q
+Global gBatteryCompareLastBrightnessCheck.q
+Global gBatteryCompareStandardEnergySaver.i = -1
+Global gBatteryComparePowerPilotEnergySaver.i = -1
+Global gBatteryCompareStandardBrightness.i = -1
+Global gBatteryComparePowerPilotBrightness.i = -1
+Global gBatteryCompareHeldBrightness.i = -1
+Global gBatteryCompareRestoreBrightnessAfterPlanWorker.i
+Global gBatteryCompareStandardWatts.d
+Global gBatteryComparePowerPilotWatts.d
+Global gBatteryCompareResultText$
 Global gBatteryCpuLoadTarget.i
 Global gBatteryCpuLoadStop.i
 Global gBatteryCpuLoadThreadCount.i
@@ -983,6 +1241,8 @@ Global gFrameOverviewBattery.i
 Global gFrameStartup.i
 Global gFrameManagedPlans.i
 Global gFramePlanSettings.i
+Global gFrameEnergySaver.i
+Global gFrameLowBatteryGuard.i
 Global gFrameBatteryStatus.i
 Global gFrameBatteryEstimate.i
 Global gFrameBatteryGraph.i
@@ -1009,15 +1269,62 @@ Declare.i CaptureBatteryLogColumnWidths(saveIfChanged.i = #False)
 Declare ApplyBatteryLogColumnWidths()
 Declare RefreshBattery(force.i = #False, forceLog.i = #False)
 Declare RefreshBatteryDisplay()
+Declare UpdateDependentSettingControls()
 Declare DrawBatteryGraph()
 Declare RefreshPowerPilotDrawDisplay()
 Declare RefreshPowerUseDetails()
 Declare RefreshBatteryLogPreview()
 Declare RefreshBatteryTest()
 Declare RefreshBatteryTestDisplay()
+Declare.s GetActiveSchemeGuid()
+Declare.s GetSchemeNameByGuid(schemeGuid$, forceRefresh.i = #False)
 Declare StartBatteryTestLog()
+Declare StartBatteryCompareTest()
+Declare.i BatteryCompareIdleMinutesFromGui(updateGui.i = #True)
+Declare.i BatteryCompareMeasureMinutesFromGui(updateGui.i = #True)
+Declare.i BatteryCompareIdleSeconds()
+Declare.i BatteryCompareMeasureSeconds()
+Declare.i BatteryCompareTotalMinutes()
+Declare SaveBatteryCompareTimingFromGui()
+Declare SetPowerPilotExecutionState(flags.i)
+Declare ApplyScreenAwakeRuntime(logChange.i = #False)
+Declare SaveScreenAwakeModeFromGui()
+Declare RunQueuedScreenAwakeModeChange()
+Declare ScheduleScreenAwakeNudgeTimer()
+Declare NudgeScreenAwakeDisplayIdle()
+Declare ResetBatteryCompareDisplayIdle()
+Declare AbortBatteryCompareTest(reason$)
 Declare StartLenovoCalibrationReset()
 Declare EndBatteryTestLog()
+Declare CancelBatteryCompareTest()
+Declare ResetBatteryCompareState()
+Declare UpdateBatteryCompareTest()
+Declare LayoutBatteryCompareWindow()
+Declare ApplyBatteryCompareWindowTheme()
+Declare ShowProcessHandlingWindow()
+Declare LayoutProcessHandlingWindow()
+Declare ApplyProcessHandlingWindowTheme()
+Declare LayoutProcessHandlingSpinner()
+Declare ProcessHandlingSpinnerPulse()
+Declare SetProcessHandlingSpinner(active.i)
+Declare.i RunProcessEcoWorker()
+Declare.i EnsureProcessEcoWorker()
+Declare StopProcessEcoWorker()
+Declare.s ProcessEcoWorkerStatusText()
+Declare StartProcessHandlingScan()
+Declare FinishProcessHandlingScan()
+Declare HandleProcessHandlingListChange()
+Declare DrawProcessHandlingCanvas()
+Declare ClampProcessHandlingScroll()
+Declare.i ProcessHandlingCanvasColumnAt(x.i)
+Declare.i ProcessHandlingCanvasDisplayRowAt(y.i)
+Declare ProcessHandlingCanvasWheel(delta.i)
+Declare StartHighCpuBatterySaverThrottleScan(force.i = #False)
+Declare FinishHighCpuBatterySaverThrottleScan()
+Declare ShowThemedInfo(message$)
+Declare LayoutThemedNoticeWindow()
+Declare ApplyThemedNoticeWindowTheme()
+Declare SubclassThemePage(hwnd.i)
 Declare CopyBatteryTestReport()
 Declare OpenLatestBatteryTestReport()
 Declare StepBatteryCpuLoad()
@@ -1059,6 +1366,7 @@ Declare RefreshBatteryAnalysisSummary()
 Declare DrawBatteryGraph()
 Declare RefreshBatteryStatsSummary()
 Declare PruneBatteryLog()
+Declare HidePlanListNativeHeader()
 Declare ApplyToolTips()
 Declare SetGadgetTextIfChanged(gadget.i, text$)
 Declare RefreshActiveTimer()
@@ -1067,15 +1375,42 @@ Declare.i CurrentPowerSupplyIsBattery()
 Declare.i BatteryGraphTabVisible()
 Declare.i BatteryTestTabVisible()
 Declare.i SetStartupRegistry(enabled.i)
+Declare.i CurrentScreenBrightnessForPlanActivation()
+Declare.i SetScreenBrightnessPercent(brightness.i)
+Declare.i BatteryCompareBrightnessStillHeld(force.i = #False, context$ = "")
+Declare.i RestoreBatteryCompareHeldBrightness()
 Declare.i CreateManagedPlans()
 Declare.i CreateManagedPlansFromBase(baseGuid$, forceRebase.i = #False)
 Declare.i CleanupManagedPlans()
 Declare.i ApplyBatterySleepFloorToManagedPlans()
 Declare.i ApplyEnergySaverPolicyToManagedPlans()
+Declare TrySetSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, value.i)
+Declare.i PreserveCurrentBrightnessForScheme(schemeGuid$, brightness.i = -1)
+Declare.s PreferredNormalPowerPlanGuid()
 Declare RememberNormalPowerPlan(schemeGuid$, schemeName$)
 Declare.i RestoreNormalPowerPlanForExit()
+Declare.i ApplyWindowsPowerFollow(force.i = #False)
 Declare.i ActivatePlanByName(planName$)
 Declare.i InstallRefresh()
+Declare.i ApplyPlanFollowSettingOnce()
+Declare LayoutCheckboxSpinner(checkboxGadget.i, spinnerGadget.i)
+Declare DrawSpinnerCanvas(spinnerGadget.i, spinnerIndex.i, backgroundColor.i = -1)
+Declare LayoutPlanFollowSpinner()
+Declare DrawPlanFollowSpinner()
+Declare PlanFollowBusyPulse(text$ = "")
+Declare SetPlanFollowBusy(active.i, text$ = "Working")
+Declare PollPlanFollowWorker()
+Declare RunQueuedPlanFollowModeChange()
+Declare SaveToolTipsModeFromGui()
+Declare RunQueuedToolTipsModeChange()
+Declare SaveAutoStartModeFromGui()
+Declare RunQueuedAutoStartModeChange()
+Declare SaveKeepSettingsModeFromGui()
+Declare RunQueuedKeepSettingsModeChange()
+Declare SaveThrottleModeFromGui()
+Declare RunQueuedThrottleModeChange()
+Declare SaveDeepIdleModeFromGui()
+Declare RunQueuedDeepIdleModeChange()
 Declare.i CleanupOldPowerPilotVersions(deleteFiles.i = #False, logEvent.i = #True)
 Declare.i LogUpdateCloseIfSameExeRunning()
 Declare.i LogUpdateCloseIfAnyPowerPilotRunning()
@@ -1083,6 +1418,7 @@ Declare.i MainWindowVisible()
 Declare.i EnsureSingleInstance()
 Declare.i SignalRunningInstanceToShow()
 Declare.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
+Declare.s RunPowerCfgCapture(arguments$)
 
 ; Quotes command arguments for RunProgram calls. The app builds its own command
 ; strings for powercfg and PowerShell rather than invoking a shell pipeline.
@@ -1201,8 +1537,22 @@ Procedure.i ClampInt(value.i, minValue.i, maxValue.i)
   ProcedureReturn value
 EndProcedure
 
+Procedure.i ClampBatteryAction(action.i)
+  ProcedureReturn ClampInt(action, #BatteryActionFollowWindows, #BatteryActionShutdown)
+EndProcedure
+
+Procedure.i BatteryActionComboState(action.i)
+  ProcedureReturn ClampBatteryAction(action) - #BatteryActionFollowWindows
+EndProcedure
+
+Procedure.i BatteryActionFromComboState(state.i)
+  ProcedureReturn ClampInt(state, 0, #BatteryActionShutdown - #BatteryActionFollowWindows) + #BatteryActionFollowWindows
+EndProcedure
+
 Procedure.s BatteryActionName(action.i)
-  Select ClampInt(action, #BatteryActionDoNothing, #BatteryActionShutdown)
+  Select ClampBatteryAction(action)
+    Case #BatteryActionFollowWindows
+      ProcedureReturn "Follow Windows"
     Case #BatteryActionSleep
       ProcedureReturn "Sleep"
     Case #BatteryActionHibernate
@@ -1215,17 +1565,36 @@ EndProcedure
 
 Procedure.s EnergySaverModeName(mode.i)
   Select ClampInt(mode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)
+    Case #EnergySaverAutomaticThreshold
+      ProcedureReturn "Automatic threshold"
     Case #EnergySaverPowerPilotControlled
       ProcedureReturn "Battery plan always"
   EndSelect
-  ProcedureReturn "Automatic threshold"
+  ProcedureReturn "Follow Windows"
 EndProcedure
 
 Procedure.s EnergySaverBrightnessText()
+  If gSettings\EnergySaverMode = #EnergySaverFollowWindows
+    ProcedureReturn "brightness follows Windows"
+  EndIf
   If gSettings\EnergySaverBrightnessEnabled
     ProcedureReturn "brightness " + Str(ClampInt(gSettings\EnergySaverBrightness, 0, 100)) + "%"
   EndIf
   ProcedureReturn "brightness untouched"
+EndProcedure
+
+Procedure.s OnOffText(value.i)
+  If value
+    ProcedureReturn "on"
+  EndIf
+  ProcedureReturn "off"
+EndProcedure
+
+Procedure.s PercentOrUnknownText(value.i)
+  If value >= 0 And value <= 100
+    ProcedureReturn Str(value) + "%"
+  EndIf
+  ProcedureReturn "unknown"
 EndProcedure
 
 ; Default PowerPilot Log column widths are deliberately below the full list
@@ -1297,7 +1666,9 @@ Procedure AddPlan(index.i, name$, description$, acEpp.i, acBoost.i, acState.i, a
 EndProcedure
 
 ; Defaults are conservative: Maximum favors plugged-in performance, Balanced
-; mirrors Windows Balanced, and Battery prioritizes lower power.
+; mirrors Windows Balanced, and Battery uses a deliberately slow-use profile.
+; Modern CPUs are fast enough that a modest cap can save spikes without making
+; ordinary battery work unpleasant.
 Procedure LoadDefaultPlan(index.i)
   Select index
     Case 0
@@ -1305,7 +1676,7 @@ Procedure LoadDefaultPlan(index.i)
     Case 1
       AddPlan(1, #PlanBalanced$, "Balanced daily profile.", 33, 1, 100, 0, 1, 50, 0, 100, 0, 0)
     Case 2
-      AddPlan(2, #PlanBattery$, "Battery-saving profile.", 90, 0, 65, 2200, 0, 100, 0, 30, 1100, 0)
+      AddPlan(2, #PlanBattery$, "Battery-saving profile.", #BatteryPlanCrawlAcEpp, #BatteryPlanCrawlBoostMode, #BatteryPlanCrawlAcMaxState, #BatteryPlanCrawlAcFreqMHz, #BatteryPlanCrawlCooling, #BatteryPlanCrawlDcEpp, #BatteryPlanCrawlBoostMode, #BatteryPlanCrawlDcMaxState, #BatteryPlanCrawlDcFreqMHz, #BatteryPlanCrawlCooling)
   EndSelect
 EndProcedure
 
@@ -1394,8 +1765,8 @@ EndProcedure
 Procedure ClampPlanValues(*plan.PlanDefinition)
   *plan\AcEpp = ClampInt(*plan\AcEpp, 0, 100)
   *plan\DcEpp = ClampInt(*plan\DcEpp, 0, 100)
-  *plan\AcBoostMode = ClampInt(*plan\AcBoostMode, 0, 2)
-  *plan\DcBoostMode = ClampInt(*plan\DcBoostMode, 0, 2)
+  *plan\AcBoostMode = ClampInt(*plan\AcBoostMode, 0, 6)
+  *plan\DcBoostMode = ClampInt(*plan\DcBoostMode, 0, 6)
   *plan\AcMaxState = ClampInt(*plan\AcMaxState, 1, 100)
   *plan\DcMaxState = ClampInt(*plan\DcMaxState, 1, 100)
   *plan\AcFreqMHz = ClampInt(*plan\AcFreqMHz, 0, 6000)
@@ -1483,6 +1854,52 @@ Procedure.i UpgradeSettingsIfNeeded(savedVersion.i)
       upgraded = #True
     EndIf
   EndIf
+  If savedVersion > 0 And savedVersion < 26
+    If gSettings\EnergySaverMode = 1
+      gSettings\EnergySaverMode = #EnergySaverPowerPilotControlled
+      upgraded = #True
+    EndIf
+  EndIf
+  If savedVersion > 0 And savedVersion < 28
+    If gSettings\BatteryRefreshSeconds < #BatteryDefaultRefreshSeconds
+      gSettings\BatteryRefreshSeconds = #BatteryDefaultRefreshSeconds
+      upgraded = #True
+    EndIf
+  EndIf
+  If savedVersion > 0 And savedVersion < 30
+    ; Replace the old untouched Battery CPU cap profile with the Windows Power
+    ; Saver-style active-idle default. User-tuned Battery plans are preserved.
+    If PlanMatchesValues(@gPlans(2), 90, 0, 65, 2200, 0, 100, 0, 30, 1100, 0)
+      LoadDefaultPlan(2)
+      upgraded = #True
+    EndIf
+  EndIf
+  If savedVersion > 0 And savedVersion < 31
+    ; Replace the short-lived Power Saver clone with a foreground-efficient
+    ; Battery profile.
+    If PlanMatchesValues(@gPlans(2), 60, 2, 100, 0, 0, 60, 2, 100, 0, 0)
+      LoadDefaultPlan(2)
+      upgraded = #True
+    EndIf
+  EndIf
+  If savedVersion > 0 And savedVersion < 32
+    ; v31 introduced Efficient Enabled boost, but older UI clamping limited the
+    ; saved/default value to Aggressive. Migrate that exact untouched profile.
+    If PlanMatchesValues(@gPlans(2), 60, 2, 100, 0, 0, 80, 2, 100, 0, 0)
+      LoadDefaultPlan(2)
+      upgraded = #True
+    EndIf
+  EndIf
+  If savedVersion > 0 And savedVersion < 34
+    ; v34 makes the default Battery profile intentionally slow on battery.
+    ; Version 33 existed briefly without a matching migration, so this catches
+    ; older local settings that were stamped before the crawl profile landed.
+    ; User-tuned plans are preserved; only the untouched v32 default migrates.
+    If PlanMatchesValues(@gPlans(2), 60, 3, 100, 0, 0, 80, 3, 100, 0, 0)
+      LoadDefaultPlan(2)
+      upgraded = #True
+    EndIf
+  EndIf
   If gSettings\SettingsVersion <> #SettingsVersion
     gSettings\SettingsVersion = #SettingsVersion
     upgraded = #True
@@ -1498,18 +1915,21 @@ Procedure LoadSettings()
   Protected upgraded.i
   LoadDefaultPlans()
   gSettings\AutoStartWithApp = #True
+  gSettings\UsePowerPilotPlans = #True
   gSettings\KeepSettingsOnReinstall = #False
   gSettings\ThrottleMaintenance = #True
   gSettings\DeepIdleSaver = #True
+  gSettings\KeepScreenAwake = #False
   gSettings\EnergySaverMode = #EnergySaverFollowWindows
   gSettings\EnergySaverThreshold = #EnergySaverWindowsThreshold
   gSettings\EnergySaverBrightnessEnabled = #True
   gSettings\EnergySaverBrightness = #EnergySaverDefaultBrightness
+  gSettings\BatteryFollowWindowsLevels = #True
   gSettings\BatteryLowWarningPercent = #BatteryLowWarningDefaultPercent
   gSettings\BatteryReservePercent = #BatteryReserveDefaultPercent
-  gSettings\BatteryLowAction = #BatteryActionDoNothing
+  gSettings\BatteryLowAction = #BatteryActionFollowWindows
   gSettings\BatteryCriticalPercent = #BatteryCriticalDefaultPercent
-  gSettings\BatteryCriticalAction = #BatteryActionSleep
+  gSettings\BatteryCriticalAction = #BatteryActionFollowWindows
   gSettings\RestoreNormalPlanOnExit = #True
   gSettings\ShowToolTips = #True
   gSettings\ThemeMode = #ThemeModeWindows
@@ -1528,6 +1948,8 @@ Procedure LoadSettings()
   gSettings\BatteryLastStaticQuery = 0
   gSettings\PowerPilotUseAverageMinutes = #PowerPilotUseAverageDefaultMinutes
   gSettings\BatteryCalibrationDrainMinutes = #BatteryCalibrationDefaultDrainMinutes
+  gSettings\BatteryCompareIdleMinutes = #BatteryCompareDefaultIdleMinutes
+  gSettings\BatteryCompareMeasureMinutes = #BatteryCompareDefaultMeasureMinutes
   gSettings\BatteryGraphHours = #BatteryGraphDefaultHours
   gSettings\BatteryGraphShowMarkers = #True
   gSettings\BatteryLogShowAverage = #True
@@ -1555,13 +1977,16 @@ Procedure LoadSettings()
     savedVersion = ReadPreferenceInteger("SettingsVersion", 0)
     gSettings\SettingsVersion = savedVersion
     gSettings\AutoStartWithApp = ReadPreferenceInteger("AutoStartWithApp", gSettings\AutoStartWithApp)
+    gSettings\UsePowerPilotPlans = ReadPreferenceInteger("UsePowerPilotPlans", gSettings\UsePowerPilotPlans)
     gSettings\KeepSettingsOnReinstall = ReadPreferenceInteger("KeepSettingsOnReinstall", gSettings\KeepSettingsOnReinstall)
     gSettings\ThrottleMaintenance = ReadPreferenceInteger("ThrottleMaintenance", gSettings\ThrottleMaintenance)
     gSettings\DeepIdleSaver = ReadPreferenceInteger("DeepIdleSaver", gSettings\DeepIdleSaver)
+    gSettings\KeepScreenAwake = ReadPreferenceInteger("KeepScreenAwake", gSettings\KeepScreenAwake)
     gSettings\EnergySaverMode = ReadPreferenceInteger("EnergySaverMode", gSettings\EnergySaverMode)
     gSettings\EnergySaverThreshold = ReadPreferenceInteger("EnergySaverThreshold", gSettings\EnergySaverThreshold)
     gSettings\EnergySaverBrightnessEnabled = ReadPreferenceInteger("EnergySaverBrightnessEnabled", gSettings\EnergySaverBrightnessEnabled)
     gSettings\EnergySaverBrightness = ReadPreferenceInteger("EnergySaverBrightness", gSettings\EnergySaverBrightness)
+    gSettings\BatteryFollowWindowsLevels = ReadPreferenceInteger("BatteryFollowWindowsLevels", gSettings\BatteryFollowWindowsLevels)
     gSettings\BatteryLowWarningPercent = ReadPreferenceInteger("BatteryLowWarningPercent", gSettings\BatteryLowWarningPercent)
     gSettings\BatteryReservePercent = ReadPreferenceInteger("BatteryReservePercent", gSettings\BatteryReservePercent)
     gSettings\BatteryLowAction = ReadPreferenceInteger("BatteryLowAction", gSettings\BatteryLowAction)
@@ -1585,6 +2010,8 @@ Procedure LoadSettings()
     gSettings\BatteryLastStaticQuery = Val(ReadPreferenceString("BatteryLastStaticQuery", Str(gSettings\BatteryLastStaticQuery)))
     gSettings\PowerPilotUseAverageMinutes = ReadPreferenceInteger("PowerPilotUseAverageMinutes", gSettings\PowerPilotUseAverageMinutes)
     gSettings\BatteryCalibrationDrainMinutes = ReadPreferenceInteger("BatteryCalibrationDrainMinutes", gSettings\BatteryCalibrationDrainMinutes)
+    gSettings\BatteryCompareIdleMinutes = ReadPreferenceInteger("BatteryCompareIdleMinutes", gSettings\BatteryCompareIdleMinutes)
+    gSettings\BatteryCompareMeasureMinutes = ReadPreferenceInteger("BatteryCompareMeasureMinutes", gSettings\BatteryCompareMeasureMinutes)
     gSettings\BatteryGraphHours = ReadPreferenceInteger("BatteryGraphHours", gSettings\BatteryGraphHours)
     gSettings\BatteryGraphShowMarkers = ReadPreferenceInteger("BatteryGraphShowMarkers", gSettings\BatteryGraphShowMarkers)
     gSettings\BatteryLogShowAverage = ReadPreferenceInteger("BatteryLogShowAverage", gSettings\BatteryLogShowAverage)
@@ -1631,18 +2058,21 @@ Procedure LoadSettings()
   EndIf
 
   gSettings\LastPlan = NormalizePlanName(gSettings\LastPlan)
+  gSettings\UsePowerPilotPlans = Bool(gSettings\UsePowerPilotPlans)
   gSettings\BatteryLogIntervalMinutes = ClampInt(gSettings\BatteryLogIntervalMinutes, 1, 1440)
   gSettings\BatteryRefreshSeconds = ClampInt(gSettings\BatteryRefreshSeconds, 5, 3600)
   gSettings\EnergySaverMode = ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)
   gSettings\EnergySaverThreshold = ClampInt(gSettings\EnergySaverThreshold, 0, 100)
   gSettings\EnergySaverBrightnessEnabled = Bool(gSettings\EnergySaverBrightnessEnabled)
   gSettings\EnergySaverBrightness = ClampInt(gSettings\EnergySaverBrightness, 0, 100)
+  gSettings\BatteryFollowWindowsLevels = Bool(gSettings\BatteryFollowWindowsLevels)
   gSettings\BatteryCriticalPercent = ClampInt(gSettings\BatteryCriticalPercent, 1, 99)
   gSettings\BatteryLowWarningPercent = ClampInt(gSettings\BatteryLowWarningPercent, gSettings\BatteryCriticalPercent + 1, 100)
   gSettings\BatteryReservePercent = ClampInt(gSettings\BatteryReservePercent, gSettings\BatteryCriticalPercent, 100)
-  gSettings\BatteryLowAction = ClampInt(gSettings\BatteryLowAction, #BatteryActionDoNothing, #BatteryActionShutdown)
-  gSettings\BatteryCriticalAction = ClampInt(gSettings\BatteryCriticalAction, #BatteryActionDoNothing, #BatteryActionShutdown)
+  gSettings\BatteryLowAction = ClampBatteryAction(gSettings\BatteryLowAction)
+  gSettings\BatteryCriticalAction = ClampBatteryAction(gSettings\BatteryCriticalAction)
   gSettings\RestoreNormalPlanOnExit = Bool(gSettings\RestoreNormalPlanOnExit)
+  gSettings\KeepScreenAwake = Bool(gSettings\KeepScreenAwake)
   gSettings\ThemeMode = ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
   gSettings\BatteryMinPercent = ClampInt(gSettings\BatteryMinPercent, 0, 99)
   gSettings\BatteryMaxPercent = ClampInt(gSettings\BatteryMaxPercent, gSettings\BatteryMinPercent + 1, 100)
@@ -1650,6 +2080,8 @@ Procedure LoadSettings()
   gSettings\BatterySmoothingMinutes = ClampInt(gSettings\BatterySmoothingMinutes, 5, 240)
   gSettings\PowerPilotUseAverageMinutes = ClampInt(gSettings\PowerPilotUseAverageMinutes, #PowerPilotUseAverageMinMinutes, #PowerPilotUseAverageMaxMinutes)
   gSettings\BatteryCalibrationDrainMinutes = ClampInt(gSettings\BatteryCalibrationDrainMinutes, 15, 720)
+  gSettings\BatteryCompareIdleMinutes = ClampInt(gSettings\BatteryCompareIdleMinutes, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes)
+  gSettings\BatteryCompareMeasureMinutes = ClampInt(gSettings\BatteryCompareMeasureMinutes, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes)
   gSettings\BatteryGraphHours = NormalizeBatteryGraphHours(gSettings\BatteryGraphHours)
   gSettings\BatteryGraphShowMarkers = Bool(gSettings\BatteryGraphShowMarkers)
   SetBatteryLogColumnWidthSetting(0, gSettings\BatteryLogColumn0Width)
@@ -1688,18 +2120,21 @@ Procedure SaveSettings()
   EnsureSettingsDirectory()
   If CreatePreferences(SettingsPath())
     WritePreferenceInteger("AutoStartWithApp", Bool(gSettings\AutoStartWithApp))
+    WritePreferenceInteger("UsePowerPilotPlans", Bool(gSettings\UsePowerPilotPlans))
     WritePreferenceInteger("KeepSettingsOnReinstall", Bool(gSettings\KeepSettingsOnReinstall))
     WritePreferenceInteger("ThrottleMaintenance", Bool(gSettings\ThrottleMaintenance))
     WritePreferenceInteger("DeepIdleSaver", Bool(gSettings\DeepIdleSaver))
+    WritePreferenceInteger("KeepScreenAwake", Bool(gSettings\KeepScreenAwake))
     WritePreferenceInteger("EnergySaverMode", ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled))
     WritePreferenceInteger("EnergySaverThreshold", ClampInt(gSettings\EnergySaverThreshold, 0, 100))
     WritePreferenceInteger("EnergySaverBrightnessEnabled", Bool(gSettings\EnergySaverBrightnessEnabled))
     WritePreferenceInteger("EnergySaverBrightness", ClampInt(gSettings\EnergySaverBrightness, 0, 100))
+    WritePreferenceInteger("BatteryFollowWindowsLevels", Bool(gSettings\BatteryFollowWindowsLevels))
     WritePreferenceInteger("BatteryLowWarningPercent", ClampInt(gSettings\BatteryLowWarningPercent, gSettings\BatteryCriticalPercent + 1, 100))
     WritePreferenceInteger("BatteryReservePercent", ClampInt(gSettings\BatteryReservePercent, gSettings\BatteryCriticalPercent, 100))
-    WritePreferenceInteger("BatteryLowAction", ClampInt(gSettings\BatteryLowAction, #BatteryActionDoNothing, #BatteryActionShutdown))
+    WritePreferenceInteger("BatteryLowAction", ClampBatteryAction(gSettings\BatteryLowAction))
     WritePreferenceInteger("BatteryCriticalPercent", ClampInt(gSettings\BatteryCriticalPercent, 1, 99))
-    WritePreferenceInteger("BatteryCriticalAction", ClampInt(gSettings\BatteryCriticalAction, #BatteryActionDoNothing, #BatteryActionShutdown))
+    WritePreferenceInteger("BatteryCriticalAction", ClampBatteryAction(gSettings\BatteryCriticalAction))
     WritePreferenceInteger("RestoreNormalPlanOnExit", Bool(gSettings\RestoreNormalPlanOnExit))
     WritePreferenceInteger("ShowToolTips", Bool(gSettings\ShowToolTips))
     WritePreferenceInteger("ThemeMode", ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark))
@@ -1718,6 +2153,8 @@ Procedure SaveSettings()
     WritePreferenceString("BatteryLastStaticQuery", Str(gSettings\BatteryLastStaticQuery))
     WritePreferenceInteger("PowerPilotUseAverageMinutes", ClampInt(gSettings\PowerPilotUseAverageMinutes, #PowerPilotUseAverageMinMinutes, #PowerPilotUseAverageMaxMinutes))
     WritePreferenceInteger("BatteryCalibrationDrainMinutes", ClampInt(gSettings\BatteryCalibrationDrainMinutes, 15, 720))
+    WritePreferenceInteger("BatteryCompareIdleMinutes", ClampInt(gSettings\BatteryCompareIdleMinutes, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes))
+    WritePreferenceInteger("BatteryCompareMeasureMinutes", ClampInt(gSettings\BatteryCompareMeasureMinutes, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes))
     WritePreferenceInteger("BatteryGraphHours", NormalizeBatteryGraphHours(gSettings\BatteryGraphHours))
     WritePreferenceInteger("BatteryGraphShowMarkers", Bool(gSettings\BatteryGraphShowMarkers))
     WritePreferenceInteger("BatteryLogShowAverage", Bool(gSettings\BatteryLogShowAverage))
@@ -1842,15 +2279,21 @@ Procedure.i RunExitCode(program$, arguments$, workingDir$ = "", timeoutMs.i = #P
   Protected handle.i
   Protected code.i = -1
   Protected startTick.q
+  Protected lastPulse.q
   Protected timedOut.i
 
   handle = RunProgram(program$, arguments$, workingDir$, #PB_Program_Open | #PB_Program_Read | #PB_Program_Hide)
   If handle
     startTick = ElapsedMilliseconds()
+    lastPulse = startTick
     While ProgramRunning(handle)
       While AvailableProgramOutput(handle)
         ReadProgramString(handle)
       Wend
+      If gPlanFollowBusy And ElapsedMilliseconds() - lastPulse >= 120
+        PlanFollowBusyPulse()
+        lastPulse = ElapsedMilliseconds()
+      EndIf
       If ProgramWaitTimedOut(startTick, timeoutMs)
         timedOut = #True
         KillProgram(handle)
@@ -1878,14 +2321,20 @@ Procedure.s RunCapture(program$, arguments$, workingDir$ = "", timeoutMs.i = #Pr
   Protected handle.i
   Protected output$
   Protected startTick.q
+  Protected lastPulse.q
 
   handle = RunProgram(program$, arguments$, workingDir$, #PB_Program_Open | #PB_Program_Read | #PB_Program_Hide)
   If handle
     startTick = ElapsedMilliseconds()
+    lastPulse = startTick
     While ProgramRunning(handle)
       While AvailableProgramOutput(handle)
         output$ + ReadProgramString(handle) + #LF$
       Wend
+      If gPlanFollowBusy And ElapsedMilliseconds() - lastPulse >= 120
+        PlanFollowBusyPulse()
+        lastPulse = ElapsedMilliseconds()
+      EndIf
       If ProgramWaitTimedOut(startTick, timeoutMs)
         KillProgram(handle)
         Break
@@ -1995,6 +2444,13 @@ Procedure.i QueryScreenBrightnessPercent()
     ProcedureReturn -1
   EndIf
   ProcedureReturn value
+EndProcedure
+
+Procedure.i SetScreenBrightnessPercent(brightness.i)
+  Protected ps$
+  brightness = ClampInt(brightness, 0, 100)
+  ps$ = "$ErrorActionPreference='SilentlyContinue'; $value=" + Str(brightness) + "; $methods=@(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightnessMethods); if($methods.Count -le 0) { exit 1 }; $ok=0; foreach($m in $methods) { try { Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{Timeout=1;Brightness=$value} | Out-Null; $ok++ } catch {} }; if($ok -gt 0) { exit 0 } else { exit 1 }"
+  ProcedureReturn Bool(RunExitCode("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command " + QuoteArgument(ps$), "", 6000) = 0)
 EndProcedure
 
 Procedure.s BatteryLogListRow(c0$, c1$, c2$, c3$, c4$, c5$, c6$, c7$, c8$, c9$)
@@ -2118,7 +2574,7 @@ Procedure.i ParseBatteryLogRow(line$, *row.BatteryLogRow)
     *row\RowType = LCase(Trim(StringField(line$, 18, ",")))
   EndIf
   If *row\RowType = ""
-    *row\RowType = "battery"
+    *row\RowType = #BatteryLogRowBattery$
   EndIf
   If fieldCount >= 19 : *row\EventName = StringField(line$, 19, ",") : EndIf
   If fieldCount >= 20 : *row\ScreenEvent = StringField(line$, 20, ",") : EndIf
@@ -2345,18 +2801,58 @@ Procedure RememberBatteryPowerState(connected.i, charging.i)
   gBatteryPowerStateCharging = Bool(charging)
 EndProcedure
 
-Procedure.i BatteryPowerStateChangedFromSystem()
+Procedure.i QueryCheapPowerStatus(*cheap.CheapPowerStatus)
   Protected status.SYSTEM_POWER_STATUS
-  Protected connected.i
-  Protected charging.i
-  Protected changed.i
+  If *cheap = 0
+    ProcedureReturn #False
+  EndIf
+  *cheap\Valid = #False
+  *cheap\AcKnown = #False
+  *cheap\Connected = #False
+  *cheap\ChargingKnown = #False
+  *cheap\Charging = #False
+  *cheap\PercentValid = #False
+  *cheap\Percent = -1
+  *cheap\RuntimeValid = #False
+  *cheap\RuntimeMinutes = -1
+  *cheap\SystemStatusFlag = 0
   If GetSystemPowerStatus_(@status) = #False
+    ProcedureReturn #False
+  EndIf
+  *cheap\Valid = #True
+  *cheap\SystemStatusFlag = status\SystemStatusFlag
+  If status\ACLineStatus = 0 Or status\ACLineStatus = 1
+    *cheap\AcKnown = #True
+    *cheap\Connected = Bool(status\ACLineStatus = 1)
+  EndIf
+  If status\BatteryFlag <> 255
+    *cheap\ChargingKnown = #True
+    *cheap\Charging = Bool(status\BatteryFlag & 8)
+  EndIf
+  If status\BatteryLifePercent <= 100
+    *cheap\PercentValid = #True
+    *cheap\Percent = status\BatteryLifePercent
+  EndIf
+  If status\BatteryLifeTime > 0 And status\BatteryLifeTime < 864000
+    *cheap\RuntimeValid = #True
+    *cheap\RuntimeMinutes = status\BatteryLifeTime / 60
+  EndIf
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i BatteryPowerStateChangedFromSystem()
+  Protected cheap.CheapPowerStatus
+  Protected changed.i
+  If QueryCheapPowerStatus(@cheap) = #False Or cheap\AcKnown = #False
     ProcedureReturn #True
   EndIf
-  connected = Bool(status\ACLineStatus <> 0)
-  charging = Bool(status\BatteryFlag & 8)
-  changed = Bool(gBatteryPowerStateKnown = #False Or connected <> gBatteryPowerStateConnected Or charging <> gBatteryPowerStateCharging)
-  RememberBatteryPowerState(connected, charging)
+  If cheap\ChargingKnown = #False
+    changed = Bool(gBatteryPowerStateKnown = #False Or cheap\Connected <> gBatteryPowerStateConnected)
+    RememberBatteryPowerState(cheap\Connected, gBatteryPowerStateCharging)
+    ProcedureReturn changed
+  EndIf
+  changed = Bool(gBatteryPowerStateKnown = #False Or cheap\Connected <> gBatteryPowerStateConnected Or cheap\Charging <> gBatteryPowerStateCharging)
+  RememberBatteryPowerState(cheap\Connected, cheap\Charging)
   ProcedureReturn changed
 EndProcedure
 
@@ -2434,7 +2930,7 @@ EndProcedure
 Procedure.i WindowsEnergySaverPolicyActive()
   Protected policyGuid.GuidValue
   Protected thresholdGuid.GuidValue
-  Protected status.SYSTEM_POWER_STATUS
+  Protected cheap.CheapPowerStatus
   Protected policy.l
   Protected threshold.l
   SetEnergySaverPolicyGuid(@policyGuid)
@@ -2445,17 +2941,22 @@ Procedure.i WindowsEnergySaverPolicyActive()
   EndIf
   SetEnergySaverThresholdGuid(@thresholdGuid)
   If ReadActiveEnergySaverSetting(@thresholdGuid, @threshold)
-    If GetSystemPowerStatus_(@status) And status\ACLineStatus = 0 And status\BatteryLifePercent <= 100 And threshold > 0 And status\BatteryLifePercent <= threshold
-      ProcedureReturn #True
+    If threshold > 0
+      If QueryCheapPowerStatus(@cheap) And cheap\AcKnown And cheap\Connected = #False And cheap\PercentValid And cheap\Percent <= threshold
+        ProcedureReturn #True
+      EndIf
+      If gBattery\Valid And gBattery\Connected = #False And gBattery\Percent <= threshold
+        ProcedureReturn #True
+      EndIf
     EndIf
   EndIf
   ProcedureReturn #False
 EndProcedure
 
 Procedure.i WindowsEnergySaverActive()
-  Protected status.SYSTEM_POWER_STATUS
-  If GetSystemPowerStatus_(@status)
-    If status\SystemStatusFlag & 1
+  Protected cheap.CheapPowerStatus
+  If QueryCheapPowerStatus(@cheap)
+    If cheap\SystemStatusFlag & 1
       ProcedureReturn #True
     EndIf
   EndIf
@@ -3248,13 +3749,13 @@ Procedure ResetBatteryAverageSamples()
 EndProcedure
 
 ; Versioned exe names let installers use side-by-side updates while the newly
-; started app closes/removes older stamped builds in the background.
+; started app closes/removes older builds in the background.
 Procedure.i IsPowerPilotVersionedExeName(exeName$)
   exeName$ = LCase(exeName$)
   ProcedureReturn Bool(Left(exeName$, 12) = "powerpilot_v" And Right(exeName$, 4) = ".exe" And FindString(exeName$, "_setup", 1) = 0)
 EndProcedure
 
-; Extract only the stamped version part from PowerPilot_Vx.y...exe.
+; Extract only the version part from PowerPilot_Vx.y...exe.
 Procedure.s PowerPilotVersionFromExeName(exeName$)
   If IsPowerPilotVersionedExeName(exeName$) = #False
     ProcedureReturn ""
@@ -3262,8 +3763,8 @@ Procedure.s PowerPilotVersionFromExeName(exeName$)
   ProcedureReturn Left(Mid(exeName$, 13), Len(exeName$) - 16)
 EndProcedure
 
-; Numeric dotted-version compare for stamped app filenames. Missing segments are
-; treated as zero, which is enough for stamped YYMM.minute-of-month builds.
+; Numeric dotted-version compare for app filenames. Missing segments are
+; treated as zero, so both short and four-part versions compare cleanly.
 Procedure.i CompareVersionStrings(leftVersion$, rightVersion$)
   Protected i.i
   Protected leftPart.i
@@ -3562,7 +4063,7 @@ Procedure.i BatteryLogEventDuplicateNear(timestamp.q, eventName$, windowSeconds.
   If ReadFile(0, path$)
     While Eof(0) = 0
       line$ = ReadString(0)
-      If ParseBatteryLogRow(line$, @row) And row\RowType = "event"
+      If ParseBatteryLogRow(line$, @row) And row\RowType = #BatteryLogRowEvent$
         If Abs(timestamp - row\Timestamp) <= windowSeconds And BatteryEventDuplicateKey(row\EventName) = duplicateKey$
           CloseFile(0)
           ProcedureReturn #True
@@ -3722,17 +4223,17 @@ Procedure LoadBatteryGraphFromLog()
         ; Event rows become graph/session markers. App rows only become break
         ; points, which prevents reinstall/app restarts from looking like PC
         ; shutdowns or sleep gaps.
-        If row\RowType = "event"
+        If row\RowType = #BatteryLogRowEvent$
           AddBatteryEventPoint(row\Timestamp, row\EventName)
           If BatteryEventBreaksAverage(row\EventName)
             AddBatteryAverageBreak(row\Timestamp)
           EndIf
-        ElseIf row\RowType = "app"
+        ElseIf row\RowType = #BatteryLogRowApp$
           AddBatteryAverageBreak(row\Timestamp)
           AddBatteryAppBreak(row\Timestamp)
-        ElseIf row\RowType = "screen"
+        ElseIf row\RowType = #BatteryLogRowScreen$
           lastScreenEvent$ = LCase(row\ScreenEvent)
-        ElseIf row\RowType = "energy" Or row\RowType = "test"
+        ElseIf row\RowType = #BatteryLogRowEnergy$ Or row\RowType = #BatteryLogRowTest$
           Continue
         Else
           screenOnKnown = Bool(lastScreenEvent$ = "screen off" Or lastScreenEvent$ = "screen on" Or lastScreenEvent$ = "screen dimmed")
@@ -3797,7 +4298,7 @@ Procedure PruneBatteryLog()
           wroteHeader = #True
         EndIf
         skipRow = #False
-        If ParseBatteryLogRow(line$, @row) And row\RowType = "event"
+        If ParseBatteryLogRow(line$, @row) And row\RowType = #BatteryLogRowEvent$
           eventNameLower$ = LCase(row\EventName)
           If pendingShutdownRequest
             If eventNameLower$ = "shutdown" And row\Timestamp >= pendingShutdownRequestTime And row\Timestamp - pendingShutdownRequestTime <= #BatteryShutdownRequestGraceSeconds
@@ -4118,22 +4619,22 @@ Procedure.i BuildBatteryAnalysisFromLog(*analysis.BatteryAnalysis)
     If row\DesignMWh > 0.0
       *analysis\DesignMWh = row\DesignMWh
     EndIf
-    If row\RowType = "screen"
+    If row\RowType = #BatteryLogRowScreen$
       *analysis\ScreenRows + 1
       lastScreenEvent$ = LCase(row\ScreenEvent)
       Continue
     EndIf
-    If row\RowType = "test"
+    If row\RowType = #BatteryLogRowTest$
       *analysis\TestRows + 1
       hasPrevious = #False
       Continue
     EndIf
-    If row\RowType = "app" Or row\RowType = "event"
+    If row\RowType = #BatteryLogRowApp$ Or row\RowType = #BatteryLogRowEvent$
       *analysis\EventRows + 1
       hasPrevious = #False
       Continue
     EndIf
-    If row\RowType <> "battery"
+    If row\RowType <> #BatteryLogRowBattery$
       Continue
     EndIf
     *analysis\BatteryRows + 1
@@ -4393,11 +4894,11 @@ Procedure.d BatteryFullLogDrainPctPerHour()
     If ParseBatteryLogRow(line$, @row) = #False
       Continue
     EndIf
-    If row\RowType = "event" Or row\RowType = "app"
+    If row\RowType = #BatteryLogRowEvent$ Or row\RowType = #BatteryLogRowApp$
       hasPrevious = #False
       Continue
     EndIf
-    If row\RowType = "screen" Or row\RowType = "energy" Or row\RowType = "test"
+    If row\RowType = #BatteryLogRowScreen$ Or row\RowType = #BatteryLogRowEnergy$ Or row\RowType = #BatteryLogRowTest$
       Continue
     EndIf
     If row\Timestamp <= 0 Or row\BatteryPercent <= 0.0
@@ -4469,7 +4970,7 @@ Procedure.i RecentBatteryAppEvent(eventName$, seconds.i)
   If ReadFile(0, BatteryLogPath())
     While Eof(0) = 0
       line$ = ReadString(0)
-      If ParseBatteryLogRow(line$, @row) And row\RowType = "app" And LCase(row\EventName) = LCase(eventName$)
+      If ParseBatteryLogRow(line$, @row) And row\RowType = #BatteryLogRowApp$ And LCase(row\EventName) = LCase(eventName$)
         latest = row\Timestamp
       EndIf
     Wend
@@ -4507,7 +5008,7 @@ Procedure WriteBatteryAppEvent(eventName$)
     For i = 1 To 17
       line$ + ","
     Next
-    line$ + "app," + eventName$ + ",,,"
+    line$ + #BatteryLogRowApp$ + "," + eventName$ + ",,,"
     WriteStringN(file, line$)
     CloseFile(file)
     AddBatteryAverageBreak(timestamp)
@@ -4547,7 +5048,7 @@ Procedure WriteBatteryEvent(eventName$)
     For i = 1 To 17
       line$ + ","
     Next
-    line$ + "event," + eventName$ + ",,,"
+    line$ + #BatteryLogRowEvent$ + "," + eventName$ + ",,,"
     WriteStringN(file, line$)
     CloseFile(file)
     AddBatteryEventPoint(timestamp, eventName$)
@@ -4587,7 +5088,7 @@ Procedure WriteBatteryScreenEvent(eventName$)
     For i = 1 To 17
       line$ + ","
     Next
-    line$ + "screen,," + eventName$ + "," + BatteryLogBrightnessText() + ","
+    line$ + #BatteryLogRowScreen$ + ",," + eventName$ + "," + BatteryLogBrightnessText() + ","
     WriteStringN(file, line$)
     CloseFile(file)
     gLastScreenEvent$ = eventName$
@@ -4625,7 +5126,7 @@ Procedure WriteBatteryEnergySaverEvent(energySaverOn.i)
     For i = 1 To 17
       line$ + ","
     Next
-    line$ + "energy," + eventName$ + ",,," + Str(energySaverOn)
+    line$ + #BatteryLogRowEnergy$ + "," + eventName$ + ",,," + Str(energySaverOn)
     WriteStringN(file, line$)
     CloseFile(file)
     PruneBatteryLog()
@@ -4633,1045 +5134,8 @@ Procedure WriteBatteryEnergySaverEvent(energySaverOn.i)
   EndIf
 EndProcedure
 
-Procedure ResetBatteryTestWorkflowState()
-  gBatteryTestLenovoReset = #False
-  gBatteryTestLenovoSawPluggedDrain = #False
-  gBatteryTestLenovoSawCharging = #False
-  gBatteryTestVendorAuto = #False
-EndProcedure
+XIncludeFile "PowerPilot_BatteryTest.pb"
 
-Procedure BeginBatteryTestSession(workflow$)
-  If gBattery\Valid = #False
-    RefreshBattery(#True)
-  EndIf
-  gBatteryTestActive = #True
-  gBatteryTestHasSummary = #False
-  gBatteryTestWorkflow$ = workflow$
-  gBatteryTestReportPath$ = ""
-  gBatteryTestStartTime = Date()
-  If gBattery\Valid
-    gBatteryTestStartTime = gBattery\Timestamp
-    gBatteryTestStartPercent = gBattery\Percent
-    gBatteryTestStartRemainingMWh = gBattery\RemainingMWh
-    gBatteryTestLastRemainingMWh = gBattery\RemainingMWh
-  Else
-    gBatteryTestStartPercent = 0.0
-    gBatteryTestStartRemainingMWh = 0.0
-    gBatteryTestLastRemainingMWh = 0.0
-  EndIf
-  gBatteryTestEndTime = 0
-  gBatteryTestEndPercent = gBatteryTestStartPercent
-  gBatteryTestEndRemainingMWh = gBatteryTestStartRemainingMWh
-  gBatteryTestLastTime = gBatteryTestStartTime
-  gBatteryTestLastLogTime = gBatteryTestStartTime
-  gBatteryTestUsedMWh = 0.0
-  gBatteryTestChargedMWh = 0.0
-  gBatteryTestDischargeSeconds = 0
-  gBatteryTestChargeSeconds = 0
-  gBatteryTestDischargeWattSeconds = 0.0
-  gBatteryTestChargeWattSeconds = 0.0
-EndProcedure
-
-Procedure.s BatteryTestPhase()
-  If gBatteryTestActive = #False And gBatteryTestHasSummary
-    ProcedureReturn "Complete"
-  EndIf
-  If gBattery\Valid = #False
-    ProcedureReturn "Idle"
-  EndIf
-  If gBattery\Connected And gBattery\DisconnectedBattery And gBattery\Charging = #False
-    ProcedureReturn "Plugged in, discharging"
-  EndIf
-  If gBattery\Charging
-    ProcedureReturn "Charging"
-  EndIf
-  If gBattery\Connected = #False And gBattery\DisconnectedBattery
-    ProcedureReturn "On battery"
-  EndIf
-  ProcedureReturn "Idle"
-EndProcedure
-
-Procedure.s BatteryTestMode()
-  If gBatteryTestActive = #False And gBatteryTestHasSummary
-    If gBatteryTestWorkflow$ = "Battery calibration"
-      ProcedureReturn "Calibration complete"
-    EndIf
-    ProcedureReturn "Complete"
-  EndIf
-  If gBatteryTestActive And gBatteryTestWorkflow$ <> ""
-    ProcedureReturn gBatteryTestWorkflow$
-  EndIf
-  If gBattery\Valid = #False
-    ProcedureReturn "Monitor"
-  EndIf
-  If gBattery\Connected And gBattery\DisconnectedBattery And gBattery\Charging = #False
-    ProcedureReturn "Vendor calibration detected"
-  EndIf
-  If gBatteryTestActive And gBattery\Charging
-    ProcedureReturn "Charge recovery"
-  EndIf
-  If gBatteryTestActive
-    ProcedureReturn "Manual discharge test"
-  EndIf
-  ProcedureReturn "Monitor"
-EndProcedure
-
-Procedure.s BatteryTestGuide()
-  Protected mode$ = BatteryTestMode()
-  If mode$ = "Complete" Or mode$ = "Calibration complete"
-    If gBatteryTestReportPath$ <> ""
-      ProcedureReturn "Next: review, copy, or open the saved report."
-    EndIf
-    ProcedureReturn "Next: review or copy the report."
-  EndIf
-  If mode$ = "Battery calibration"
-    If gBattery\Valid = #False
-      ProcedureReturn "Next: waiting for Windows battery data."
-    EndIf
-    If gBattery\Connected = #False
-      ProcedureReturn "Next: connect the charger and keep this tab open."
-    EndIf
-    If gBattery\Connected And gBattery\DisconnectedBattery And gBattery\Charging = #False
-      ProcedureReturn "Next: plugged-in discharge is active; Auto is running."
-    EndIf
-    If gBattery\Charging
-      ProcedureReturn "Next: charging recovery is active; Auto is off."
-    EndIf
-    If gBatteryTestLenovoSawCharging
-      ProcedureReturn "Next: waiting for calibration to finish after charging."
-    EndIf
-    ProcedureReturn "Next: waiting for plugged-in calibration discharge."
-  EndIf
-  If mode$ = "Vendor calibration detected"
-    ProcedureReturn "Next: keep this tab open until calibration finishes."
-  EndIf
-  If mode$ = "Charge recovery"
-    ProcedureReturn "Next: keep charging; recovery is being tracked."
-  EndIf
-  If mode$ = "Manual discharge test"
-    If gBattery\Valid = #False
-      ProcedureReturn "Next: waiting for Windows battery data."
-    EndIf
-    If gBattery\Connected And gBattery\Charging = #False And gBattery\DisconnectedBattery = #False
-      ProcedureReturn "Next: unplug to start the discharge run."
-    EndIf
-    If gBattery\DisconnectedBattery
-      ProcedureReturn "Next: discharge, then plug in for recovery."
-    EndIf
-    If gBattery\Charging
-      ProcedureReturn "Next: keep charging; recovery is being tracked."
-    EndIf
-  EndIf
-  ProcedureReturn "Next: click Manual test, Calibration, or just monitor."
-EndProcedure
-
-Procedure.s BatteryTestElapsedText(seconds.q)
-  If seconds < 0
-    seconds = 0
-  EndIf
-  ProcedureReturn FormatBatteryMinutes(seconds / 60)
-EndProcedure
-
-Procedure.d BatteryTestAverageDischargeWatts()
-  If gBatteryTestDischargeSeconds <= 0
-    ProcedureReturn 0.0
-  EndIf
-  If gBatteryTestDischargeWattSeconds > 0.0
-    ProcedureReturn gBatteryTestDischargeWattSeconds / gBatteryTestDischargeSeconds
-  EndIf
-  ProcedureReturn (gBatteryTestUsedMWh * 3.6) / gBatteryTestDischargeSeconds
-EndProcedure
-
-Procedure.d BatteryTestAverageChargeWatts()
-  If gBatteryTestChargeSeconds <= 0
-    ProcedureReturn 0.0
-  EndIf
-  If gBatteryTestChargeWattSeconds > 0.0
-    ProcedureReturn gBatteryTestChargeWattSeconds / gBatteryTestChargeSeconds
-  EndIf
-  ProcedureReturn (gBatteryTestChargedMWh * 3.6) / gBatteryTestChargeSeconds
-EndProcedure
-
-Procedure.d BatteryTestUsableMWh()
-  Protected usableMWh.d
-  Protected floorMWh.d
-  Protected percent.d
-  Protected runtimeFullMWh.d = BatteryRuntimeFullMWh()
-  If gBattery\Valid = #False
-    ProcedureReturn 0.0
-  EndIf
-  If runtimeFullMWh > 0.0
-    usableMWh = ((gBattery\Percent - gSettings\BatteryMinPercent) / 100.0) * runtimeFullMWh
-  Else
-    percent = gBattery\Percent
-    If percent < 1.0
-      percent = 1.0
-    EndIf
-    floorMWh = gBattery\RemainingMWh * (gSettings\BatteryMinPercent / percent)
-    usableMWh = gBattery\RemainingMWh - floorMWh
-  EndIf
-  If usableMWh < 0.0
-    usableMWh = 0.0
-  EndIf
-  ProcedureReturn usableMWh
-EndProcedure
-
-Procedure.d BatteryTestCurrentDischargeWatts()
-  If gBattery\Valid = #False Or gBattery\DisconnectedBattery = #False Or gBattery\Charging
-    ProcedureReturn 0.0
-  EndIf
-  If gBattery\DischargeRateMW > 0.0
-    ProcedureReturn gBattery\DischargeRateMW / 1000.0
-  EndIf
-  ProcedureReturn 0.0
-EndProcedure
-
-Procedure.i BatteryTestFastEstimateMinutes()
-  Protected watts.d = BatteryTestCurrentDischargeWatts()
-  Protected usableMWh.d = BatteryTestUsableMWh()
-  If watts <= 0.0 Or usableMWh <= 0.0
-    ProcedureReturn -1
-  EndIf
-  ProcedureReturn ((usableMWh / 1000.0) / watts) * 60.0
-EndProcedure
-
-Procedure.s BatteryTestCapacityNotes()
-  Protected health.d
-  Protected observed.d
-  Protected notes$
-  Protected runtimeFullMWh.d = BatteryRuntimeFullMWh()
-  If runtimeFullMWh > 0.0 And gBatteryStableDesignMWh > 0.0
-    health = (runtimeFullMWh / gBatteryStableDesignMWh) * 100.0
-    notes$ = StrD(runtimeFullMWh, 0) + " / " + StrD(gBatteryStableDesignMWh, 0) + " mWh stable, " + StrD(health, 1) + "% of design"
-    If gBatteryCapacityRecalibrationDetected
-      notes$ + #CRLF$ + "Recent full-charge jumps are labeled as capacity gauge recalibration."
-    EndIf
-  ElseIf gBattery\FullMWh > 0.0 And gBattery\DesignMWh > 0.0
-    health = (gBattery\FullMWh / gBattery\DesignMWh) * 100.0
-    notes$ = StrD(gBattery\FullMWh, 0) + " / " + StrD(gBattery\DesignMWh, 0) + " mWh, " + StrD(health, 1) + "% of design"
-  ElseIf gBattery\FullMWh > 0.0
-    notes$ = "Full-charge capacity " + StrD(gBattery\FullMWh, 0) + " mWh. Design capacity unavailable."
-  Else
-    notes$ = "Full/design capacity unavailable from Windows."
-  EndIf
-  If runtimeFullMWh > 0.0 And (gBatteryTestUsedMWh > 0.0 Or gBatteryTestChargedMWh > 0.0)
-    observed = ((gBatteryTestUsedMWh + gBatteryTestChargedMWh) / runtimeFullMWh) * 100.0
-    notes$ + #CRLF$ + "Observed movement: about " + StrD(observed, 1) + "% of full capacity"
-  EndIf
-  ProcedureReturn notes$
-EndProcedure
-
-Procedure.s YesNo(value.i)
-  If value
-    ProcedureReturn "Yes"
-  EndIf
-  ProcedureReturn "No"
-EndProcedure
-
-Procedure.s BatteryTestReport()
-  Protected now.q = Date()
-  Protected endTime.q
-  Protected endPercent.d
-  Protected endRemaining.d
-  Protected elapsed.q
-  Protected report$
-  Protected workflow$
-  Protected result$
-  If gBatteryTestActive = #False And gBatteryTestHasSummary = #False
-    ProcedureReturn "PowerPilot Battery Test" + #CRLF$ + #CRLF$ + "No test is running." + #CRLF$ + "Manual test records an unplug discharge and charge recovery." + #CRLF$ + "Calibration watches plugged-in calibration and optional Auto drain." + #CRLF$ + "Vendor calibration starts automatically when Windows reports plugged in + discharging."
-  EndIf
-  workflow$ = gBatteryTestWorkflow$
-  If workflow$ = ""
-    workflow$ = BatteryTestMode()
-  EndIf
-  If gBatteryTestActive
-    endTime = now
-    endPercent = gBattery\Percent
-    endRemaining = gBattery\RemainingMWh
-  Else
-    endTime = gBatteryTestEndTime
-    endPercent = gBatteryTestEndPercent
-    endRemaining = gBatteryTestEndRemainingMWh
-  EndIf
-  elapsed = endTime - gBatteryTestStartTime
-  If gBatteryTestHasSummary And workflow$ = "Battery calibration" And gBatteryTestLenovoSawPluggedDrain And gBatteryTestLenovoSawCharging
-    result$ = "Battery calibration workflow completed."
-  ElseIf gBatteryTestHasSummary And workflow$ = "Battery calibration"
-    result$ = "Battery calibration workflow ended before all expected phases were observed."
-  ElseIf gBatteryTestHasSummary
-    result$ = "Battery test completed."
-  Else
-    result$ = "Battery test is still running."
-  EndIf
-  report$ = "PowerPilot Battery Test Report" + #CRLF$
-  report$ + "Generated " + DisplayTimestamp(now) + #CRLF$
-  report$ + "Workflow " + workflow$ + #CRLF$
-  report$ + "Phase    " + BatteryTestPhase() + #CRLF$
-  report$ + "Result   " + result$ + #CRLF$ + #CRLF$
-  report$ + "Timeline" + #CRLF$
-  report$ + "Start   " + DisplayTimestamp(gBatteryTestStartTime)
-  If gBatteryTestActive = #False And gBatteryTestHasSummary
-    report$ + #CRLF$ + "End     " + DisplayTimestamp(gBatteryTestEndTime) + #CRLF$
-  Else
-    report$ + #CRLF$ + "Now     " + DisplayTimestamp(now) + #CRLF$
-  EndIf
-  report$ + "Elapsed " + BatteryTestElapsedText(elapsed) + " total" + #CRLF$
-  report$ + "Discharge time " + BatteryTestElapsedText(gBatteryTestDischargeSeconds) + #CRLF$
-  report$ + "Charge time    " + BatteryTestElapsedText(gBatteryTestChargeSeconds) + #CRLF$ + #CRLF$
-  report$ + "Battery movement" + #CRLF$
-  report$ + "Percent " + StrD(gBatteryTestStartPercent, 1) + "% -> " + StrD(endPercent, 1) + "%" + #CRLF$
-  report$ + "mWh     " + StrD(gBatteryTestStartRemainingMWh, 0) + " -> " + StrD(endRemaining, 0) + #CRLF$
-  report$ + "Moved   " + StrD(gBatteryTestUsedMWh, 0) + " mWh used, " + StrD(gBatteryTestChargedMWh, 0) + " mWh charged" + #CRLF$
-  report$ + "Power   " + StrD(BatteryTestAverageDischargeWatts(), 2) + " W average discharging, " + StrD(BatteryTestAverageChargeWatts(), 2) + " W average charging" + #CRLF$ + #CRLF$
-  If workflow$ = "Battery calibration"
-    report$ + "Calibration phases" + #CRLF$
-    report$ + "Plugged-in discharge observed: " + YesNo(gBatteryTestLenovoSawPluggedDrain) + #CRLF$
-    report$ + "Charge recovery observed:       " + YesNo(gBatteryTestLenovoSawCharging) + #CRLF$
-    report$ + "Configured drain target:        " + Str(gSettings\BatteryCalibrationDrainMinutes) + " min" + #CRLF$ + #CRLF$
-  EndIf
-  report$ + "Capacity notes" + #CRLF$
-  report$ + BatteryTestCapacityNotes() + #CRLF$ + #CRLF$
-  report$ + "Interpretation" + #CRLF$
-  report$ + "PowerPilot records Windows battery telemetry and local CPU-load actions. It cannot command vendor firmware calibration directly; it verifies the workflow from the observed plugged-in discharge, charge recovery, and final idle states."
-  ProcedureReturn report$
-EndProcedure
-
-Procedure.s BatteryTestUiSummary()
-  Protected now.q = Date()
-  Protected elapsed.q
-  Protected text$
-  Protected reportPath$
-  If gBatteryTestActive
-    elapsed = now - gBatteryTestStartTime
-  ElseIf gBatteryTestHasSummary
-    elapsed = gBatteryTestEndTime - gBatteryTestStartTime
-  Else
-    text$ = "Monitor mode: no test is running." + #CRLF$
-    text$ + "Manual test: unplug, discharge, then plug in to track recovery." + #CRLF$
-    text$ + "Calibration: watch plugged-in discharge; Auto drain is optional." + #CRLF$
-    text$ + "Vendor calibration: detected from plugged-in discharge."
-    ProcedureReturn text$
-  EndIf
-  text$ = "Workflow: " + BatteryTestMode() + #CRLF$
-  text$ + "Phase: " + BatteryTestPhase() + ", elapsed " + BatteryTestElapsedText(elapsed) + "." + #CRLF$
-  text$ + "Moved: " + StrD(gBatteryTestUsedMWh, 0) + " mWh used, " + StrD(gBatteryTestChargedMWh, 0) + " mWh charged." + #CRLF$
-  text$ + "Average: " + StrD(BatteryTestAverageDischargeWatts(), 2) + " W discharge, " + StrD(BatteryTestAverageChargeWatts(), 2) + " W charge."
-  If gBatteryTestHasSummary
-    reportPath$ = LatestBatteryReportPath()
-    If reportPath$ <> ""
-      text$ + #CRLF$ + "Saved report is ready."
-    Else
-      text$ + #CRLF$ + "Copy report is ready."
-    EndIf
-  EndIf
-  ProcedureReturn text$
-EndProcedure
-
-Procedure.s BatteryTestShortSummary()
-  ProcedureReturn "used " + StrD(gBatteryTestUsedMWh, 0) + " mWh charged " + StrD(gBatteryTestChargedMWh, 0) + " mWh avg discharging " + StrD(BatteryTestAverageDischargeWatts(), 2) + " W avg charging " + StrD(BatteryTestAverageChargeWatts(), 2) + " W"
-EndProcedure
-
-Procedure.s SaveBatteryTestReportFile(prefix$)
-  Protected path$
-  Protected file.i
-  EnsureBatteryReportDirectory()
-  path$ = BatteryReportDirectory() + "\" + BatteryReportFileName(prefix$)
-  file = CreateFile(#PB_Any, path$)
-  If file
-    WriteStringN(file, BatteryTestReport())
-    CloseFile(file)
-    gBatteryTestReportPath$ = path$
-    LogAction("Battery test report saved.")
-    ProcedureReturn path$
-  EndIf
-  LogAction("Battery test report save failed.")
-  ProcedureReturn ""
-EndProcedure
-
-Procedure OpenLatestBatteryTestReport()
-  Protected path$ = LatestBatteryReportPath()
-  If path$ <> "" And FileSize(path$) >= 0
-    RunProgram("explorer.exe", QuoteArgument(path$), "")
-    LogAction("Battery test report opened.")
-  Else
-    LogAction("No battery test report found.")
-    MessageRequester(#AppName$, "No battery test report has been saved yet.", #PB_MessageRequester_Info)
-  EndIf
-EndProcedure
-
-Procedure WriteBatteryTestRow(eventName$, includeBattery.i = #True)
-  Protected path$ = BatteryLogPath()
-  Protected file.i
-  Protected writeHeader.i
-  Protected line$
-  Protected timestamp.q = Date()
-  Protected i.i
-  eventName$ = "BATTERY TEST " + CleanBatteryEventName(eventName$)
-  EnsureSettingsDirectory()
-  EnsureBatteryLogHeaderCurrent()
-  writeHeader = Bool(FileSize(path$) <= 0)
-  file = OpenFile(#PB_Any, path$)
-  If file
-    FileSeek(file, Lof(file))
-    If writeHeader
-      WriteStringN(file, BatteryLogHeader())
-    EndIf
-    line$ = IsoTimestamp(timestamp)
-    If includeBattery And gBattery\Valid
-      line$ + "," + StrD(gBattery\Percent, 2)
-      line$ + "," + Str(gBattery\Connected)
-      line$ + "," + Str(gBattery\Charging)
-      line$ + "," + Str(gBattery\DisconnectedBattery)
-      line$ + "," + StrD(gBattery\RemainingMWh, 0)
-      line$ + "," + StrD(gBattery\FullMWh, 0)
-      line$ + "," + StrD(gBattery\DesignMWh, 0)
-      line$ + "," + StrD(gBattery\WearPercent, 1)
-      line$ + "," + StrD(gBattery\DischargeRateMW, 0)
-      line$ + "," + StrD(gBattery\ChargeRateMW, 0)
-      line$ + "," + Str(gBattery\RuntimeMinutes)
-      line$ + "," + Str(gBattery\EstimateMinutes)
-      line$ + "," + Str(gBattery\InstantEstimateMinutes)
-      line$ + "," + StrD(gBattery\InstantDrainPctPerHour, 2)
-      If gBattery\Charging
-        line$ + "," + StrD(gBattery\SmoothedChargePctPerHour, 2)
-      Else
-        line$ + "," + StrD(gBattery\SmoothedDrainPctPerHour, 2)
-      EndIf
-      line$ + "," + Str(gBattery\CycleCount)
-    Else
-      For i = 1 To 17
-        line$ + ","
-      Next
-    EndIf
-    line$ + ",test," + eventName$ + ",," + BatteryLogBrightnessText()
-    If gBattery\Valid
-      line$ + "," + Str(gBattery\EnergySaverOn)
-    Else
-      line$ + ","
-    EndIf
-    WriteStringN(file, line$)
-    CloseFile(file)
-    PruneBatteryLog()
-    RefreshBatteryLogPreview()
-  EndIf
-EndProcedure
-
-Procedure StartBatteryTestLog()
-  If gBatteryTestActive
-    MessageRequester(#AppName$, "End the current battery test before starting another one.", #PB_MessageRequester_Info)
-    ProcedureReturn
-  EndIf
-  ResetBatteryTestWorkflowState()
-  BeginBatteryTestSession("Manual discharge test")
-  WriteBatteryTestRow("start manual discharge test - " + BatteryTestPhase(), #True)
-  RefreshBatteryTestDisplay()
-EndProcedure
-
-Procedure StartLenovoCalibrationReset()
-  If gBatteryTestActive
-    MessageRequester(#AppName$, "End the current battery test before starting calibration.", #PB_MessageRequester_Info)
-    ProcedureReturn
-  EndIf
-  BatteryCalibrationTargetMinutesFromGui(#True)
-  SaveSettings()
-  ResetBatteryTestWorkflowState()
-  BeginBatteryTestSession("Battery calibration")
-  gBatteryTestLenovoReset = #True
-  WriteBatteryTestRow("start battery calibration - " + BatteryTestPhase(), #True)
-  If gBattery\Valid And gBattery\Connected And gBattery\DisconnectedBattery And gBattery\Charging = #False
-    gBatteryTestLenovoSawPluggedDrain = #True
-    StartAutoDrainTarget()
-    WriteBatteryTestRow("battery calibration drain helper auto started", #True)
-  EndIf
-  RefreshBatteryTestDisplay()
-EndProcedure
-
-Procedure EndBatteryTestLog()
-  If gBatteryTestActive = #False
-    ProcedureReturn
-  EndIf
-  RefreshBatteryTest()
-  gBatteryTestActive = #False
-  gBatteryTestHasSummary = #True
-  gBatteryTestEndTime = Date()
-  If gBattery\Valid
-    gBatteryTestEndTime = gBattery\Timestamp
-    gBatteryTestEndPercent = gBattery\Percent
-    gBatteryTestEndRemainingMWh = gBattery\RemainingMWh
-  Else
-    gBatteryTestEndPercent = gBatteryTestStartPercent
-    gBatteryTestEndRemainingMWh = gBatteryTestStartRemainingMWh
-  EndIf
-  gBatteryAutoDrainActive = #False
-  StopBatteryCpuLoad(#False)
-  WriteBatteryTestRow("end - " + BatteryTestShortSummary(), #True)
-  If gBatteryTestLenovoReset
-    SaveBatteryTestReportFile("battery_calibration_manual_end")
-  EndIf
-  gBatteryTestLenovoReset = #False
-  gBatteryTestVendorAuto = #False
-  RefreshBatteryTestDisplay()
-EndProcedure
-
-Procedure CopyBatteryTestReport()
-  SetClipboardText(BatteryTestReport())
-EndProcedure
-
-Procedure BatteryCpuLoadWorker(index.i)
-  Protected busyMs.i
-  Protected startMs.q
-  Protected spin.q
-  While gBatteryCpuLoadStop = #False
-    busyMs = ClampInt(gBatteryCpuLoadTarget, 0, 100)
-    If busyMs > 0
-      startMs = ElapsedMilliseconds()
-      While ElapsedMilliseconds() - startMs < busyMs And gBatteryCpuLoadStop = #False
-        spin + 1
-        If spin > 1000000000
-          spin = index
-        EndIf
-      Wend
-    EndIf
-    If busyMs < 100
-      Delay(100 - busyMs)
-    Else
-      Delay(1)
-    EndIf
-  Wend
-EndProcedure
-
-Procedure RefreshBatteryCpuLoadDisplay()
-  Protected status$
-  Protected autoStatus$
-  Protected remaining.q
-  If IsGadget(#GadgetBatteryLoadStatus) = #False
-    ProcedureReturn
-  EndIf
-  If gBatteryCpuLoadTarget > 0 And gBatteryCpuLoadThreadCount > 0
-    status$ = Str(gBatteryCpuLoadTarget) + "% across " + Str(gBatteryCpuLoadThreadCount) + " thread(s)"
-  ElseIf gBatteryAutoDrainActive And gBatteryAutoDrainReason$ <> ""
-    status$ = gBatteryAutoDrainReason$
-  Else
-    status$ = "Off"
-  EndIf
-  If gBatteryAutoDrainActive
-    remaining = gBatteryAutoDrainEndTime - Date()
-    If remaining < 0
-      remaining = 0
-    EndIf
-    autoStatus$ = "Auto to " + FormatDate("%hh:%ii", gBatteryAutoDrainEndTime) + ", " + BatteryTestElapsedText(remaining) + " left"
-    SetGadgetTextIfChanged(#GadgetBatteryLoadAuto, "Stop auto")
-  Else
-    autoStatus$ = "Auto off"
-    SetGadgetTextIfChanged(#GadgetBatteryLoadAuto, "Auto")
-  EndIf
-  SetGadgetTextIfChanged(#GadgetBatteryLoadStatus, status$)
-  SetGadgetTextIfChanged(#GadgetBatteryLoadAutoStatus, autoStatus$)
-  If IsGadget(#GadgetBatteryLoadTestMode)
-    SetGadgetState(#GadgetBatteryLoadTestMode, Bool(gBatteryDrainHelperTestMode))
-  EndIf
-  If IsGadget(#GadgetBatteryLoadStop)
-    DisableGadget(#GadgetBatteryLoadStop, Bool(gBatteryCpuLoadTarget <= 0))
-  EndIf
-EndProcedure
-
-Procedure SetBatteryDrainHelperTestMode(enabled.i)
-  enabled = Bool(enabled)
-  If gBatteryDrainHelperTestMode = enabled
-    ProcedureReturn
-  EndIf
-  gBatteryDrainHelperTestMode = enabled
-  gBatteryDrainHelperTraceLastTime = 0
-  If gBatteryDrainHelperTestMode
-    WriteBatteryTestRow("drain helper test mode on", #True)
-  Else
-    WriteBatteryTestRow("drain helper test mode off", #True)
-  EndIf
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-Procedure WriteBatteryDrainHelperTrace(reason$, targetMinutes.d, currentMinutes.d, errorMinutes.d, measuredW.d, usableMWh.d, selectedLoad.i, force.i = #False, targetW.d = 0.0, errorW.d = 0.0, phase$ = "")
-  Protected now.q = Date()
-  Protected eventName$
-  If gBatteryDrainHelperTestMode = #False And gBatteryAutoDrainActive = #False
-    ProcedureReturn
-  EndIf
-  If force = #False And gBatteryDrainHelperTraceLastTime > 0 And now - gBatteryDrainHelperTraceLastTime < #BatteryDrainHelperTraceSeconds
-    ProcedureReturn
-  EndIf
-  gBatteryDrainHelperTraceLastTime = now
-  If phase$ = ""
-    phase$ = BatteryPhaseName(gBattery\Phase)
-  EndIf
-  eventName$ = "drain helper tick " + reason$
-  eventName$ + " target_watts " + StrD(targetW, 2)
-  eventName$ + " measured_watts " + StrD(measuredW, 2)
-  eventName$ + " error_watts " + StrD(errorW, 2)
-  eventName$ + " cpu_load_target " + Str(selectedLoad)
-  eventName$ + " integral " + StrD(gBatteryAutoDrainIntegral, 2)
-  eventName$ + " phase " + phase$
-  eventName$ + " estimated_minutes " + StrD(currentMinutes, 1)
-  eventName$ + " target_minutes " + StrD(targetMinutes, 1)
-  eventName$ + " usable_mwh " + StrD(usableMWh, 0)
-  WriteBatteryTestRow(eventName$, #True)
-EndProcedure
-
-Procedure StartBatteryCpuLoad(target.i)
-  Protected logical.i
-  Protected i.i
-  target = ClampInt(target, 0, 100)
-  If target <= 0
-    StopBatteryCpuLoad(Bool(gBatteryAutoDrainActive = #False))
-    ProcedureReturn
-  EndIf
-  If gBatteryCpuLoadThreadCount <= 0
-    logical = ClampInt(CountCPUs(), 1, 64)
-    gBatteryCpuLoadStop = #False
-    gBatteryCpuLoadThreadCount = logical
-    For i = 0 To logical - 1
-      gBatteryCpuLoadThreads(i) = CreateThread(@BatteryCpuLoadWorker(), i)
-    Next
-  EndIf
-  gBatteryCpuLoadTarget = target
-  WriteBatteryTestRow("CPU load target " + Str(target) + "%", #True)
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-Procedure StepBatteryCpuLoad()
-  Protected target.i = gBatteryCpuLoadTarget + 25
-  gBatteryAutoDrainActive = #False
-  If target > 100
-    target = 100
-  EndIf
-  StartBatteryCpuLoad(target)
-EndProcedure
-
-; Start automatic drain control. The target is a time-to-empty goal, not a fixed
-; CPU percentage: the controller samples current battery watts and adjusts the
-; local CPU load helper so the remaining usable mWh trends toward the selected
-; target time. Plugged-in calibration starts gently because firmware can already
-; have a vendor-controlled load.
-Procedure StartAutoDrainTarget()
-  gBatteryAutoDrainMinutes = BatteryCalibrationTargetMinutesFromGui(#True)
-  gSettings\BatteryCalibrationDrainMinutes = gBatteryAutoDrainMinutes
-  SaveSettings()
-  If gBatteryTestActive = #False
-    StartBatteryTestLog()
-  EndIf
-  gBatteryAutoDrainActive = #True
-  gBatteryAutoDrainEndTime = Date() + (gBatteryAutoDrainMinutes * 60)
-  gBatteryAutoDrainLastAdjust = 0
-  gBatteryAutoDrainIntegral = 0.0
-  gBatteryAutoDrainFilteredW = 0.0
-  gBatteryAutoDrainReason$ = "Starting"
-  WriteBatteryTestRow("auto drain target " + Str(gBatteryAutoDrainMinutes) + " min, end " + FormatDate("%hh:%ii", gBatteryAutoDrainEndTime), #True)
-  WriteBatteryDrainHelperTrace("start", gBatteryAutoDrainMinutes, -1.0, 0.0, 0.0, BatteryTestUsableMWh(), gBatteryCpuLoadTarget, #True)
-  If gBattery\Valid And gBattery\DisconnectedBattery And gBattery\Charging = #False
-    If BatteryOperatingPhase(gBattery\Connected, gBattery\Charging, gBattery\DisconnectedBattery) = #BatteryPhasePluggedDischargingCalibration
-      gBatteryAutoDrainReason$ = "Starting at 10%"
-      StartBatteryCpuLoad(10)
-    Else
-      gBatteryAutoDrainReason$ = "Starting at 25%"
-      StartBatteryCpuLoad(25)
-    EndIf
-    gBatteryAutoDrainLastAdjust = Date()
-  Else
-    UpdateAutoDrainTarget(#True)
-  EndIf
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-Procedure ToggleAutoDrainTarget()
-  If gBatteryAutoDrainActive
-    WriteBatteryDrainHelperTrace("manual stop", 0.0, -1.0, 0.0, BatteryTestCurrentDischargeWatts(), BatteryTestUsableMWh(), 0, #True)
-    gBatteryAutoDrainActive = #False
-    StopBatteryCpuLoad(#False)
-    WriteBatteryTestRow("auto drain target stopped", #True)
-  Else
-    StartAutoDrainTarget()
-  EndIf
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-; Automatic drain is a filtered proportional/integral controller with small load
-; steps. It uses measured discharge watts when Windows exposes them, then falls
-; back to PowerPilot's runtime estimates so it can still make progress on
-; systems that hide instantaneous watts. Charging always stops the load.
-Procedure UpdateAutoDrainTarget(force.i = #False)
-  Protected now.q = Date()
-  Protected elapsed.q
-  Protected remainingSeconds.q
-  Protected targetMinutes.d
-  Protected currentMinutes.d
-  Protected targetW.d
-  Protected errorW.d
-  Protected deadbandW.d
-  Protected kp.d
-  Protected ki.d
-  Protected maxStep.d = #BatteryAutoDrainMaxStep
-  Protected usableMWh.d
-  Protected measuredW.d
-  Protected controlW.d
-  Protected errorMinutes.d
-  Protected desiredLoad.d
-  Protected delta.d
-  Protected target.i
-  Protected phase.i
-  Protected runtimeFullMWh.d
-  If gBatteryAutoDrainActive = #False
-    ProcedureReturn
-  EndIf
-  If gBattery\Valid = #False
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  phase = BatteryOperatingPhase(gBattery\Connected, gBattery\Charging, gBattery\DisconnectedBattery)
-  remainingSeconds = gBatteryAutoDrainEndTime - now
-  If remainingSeconds <= 0
-    gBatteryAutoDrainReason$ = "Behind target"
-    WriteBatteryDrainHelperTrace("behind target", 0.0, -1.0, 0.0, 0.0, BatteryTestUsableMWh(), 100, #True, 0.0, 0.0, BatteryPhaseName(phase))
-    StartBatteryCpuLoad(100)
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  If gBattery\Charging
-    If gBatteryCpuLoadTarget > 0 Or gBatteryAutoDrainActive
-      WriteBatteryDrainHelperTrace("charging stop", remainingSeconds / 60.0, -1.0, 0.0, 0.0, BatteryTestUsableMWh(), 0, #True, 0.0, 0.0, BatteryPhaseName(phase))
-      gBatteryAutoDrainActive = #False
-      StopBatteryCpuLoad(#False)
-      WriteBatteryTestRow("auto drain stopped - charge recovery started", #True)
-    EndIf
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  If gBattery\DisconnectedBattery = #False
-    gBatteryAutoDrainReason$ = "Waiting for discharging"
-    WriteBatteryDrainHelperTrace("wait discharging", remainingSeconds / 60.0, -1.0, 0.0, 0.0, 0.0, gBatteryCpuLoadTarget, #False, 0.0, 0.0, BatteryPhaseName(phase))
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  usableMWh = BatteryTestUsableMWh()
-  runtimeFullMWh = BatteryRuntimeFullMWh()
-  If usableMWh <= 0.0
-    WriteBatteryDrainHelperTrace("empty target reached", remainingSeconds / 60.0, 0.0, 0.0, 0.0, usableMWh, 0, #True, 0.0, 0.0, BatteryPhaseName(phase))
-    gBatteryAutoDrainActive = #False
-    StopBatteryCpuLoad(#False)
-    WriteBatteryTestRow("auto drain target reached", #True)
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  measuredW = BatteryTestCurrentDischargeWatts()
-  If measuredW <= 0.0
-    If runtimeFullMWh > 0.0 And gBattery\EstimateValid And gBattery\EstimateMinutes > 0
-      measuredW = (usableMWh / 1000.0) / (gBattery\EstimateMinutes / 60.0)
-    EndIf
-  EndIf
-  If measuredW <= 0.0 And runtimeFullMWh > 0.0 And gBattery\SmoothedDrainPctPerHour > 0.0
-    measuredW = ((runtimeFullMWh * (gBattery\SmoothedDrainPctPerHour / 100.0)) / 1000.0)
-  EndIf
-  If measuredW <= 0.0
-    gBatteryAutoDrainReason$ = "Starting load"
-    If phase = #BatteryPhasePluggedDischargingCalibration
-      target = 10
-    Else
-      target = 25
-    EndIf
-    WriteBatteryDrainHelperTrace("no watts start load", remainingSeconds / 60.0, -1.0, 0.0, measuredW, usableMWh, target, #True, 0.0, 0.0, BatteryPhaseName(phase))
-    StartBatteryCpuLoad(target)
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  If force = #False And gBatteryAutoDrainLastAdjust > 0 And now - gBatteryAutoDrainLastAdjust < #BatteryAutoDrainMinHoldSeconds
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  If gBatteryAutoDrainFilteredW <= 0.0 Or force
-    gBatteryAutoDrainFilteredW = measuredW
-  Else
-    gBatteryAutoDrainFilteredW = (gBatteryAutoDrainFilteredW * 0.65) + (measuredW * 0.35)
-  EndIf
-  controlW = gBatteryAutoDrainFilteredW
-  If controlW <= 0.0
-    controlW = measuredW
-  EndIf
-  targetMinutes = remainingSeconds / 60.0
-  targetW = (usableMWh / targetMinutes / 1000.0) * 60.0
-  currentMinutes = ((usableMWh / 1000.0) / controlW) * 60.0
-  deadbandW = targetW * 0.08
-  If deadbandW < 0.35 : deadbandW = 0.35 : EndIf
-  If deadbandW > 1.25 : deadbandW = 1.25 : EndIf
-  If phase = #BatteryPhasePluggedDischargingCalibration
-    deadbandW + 0.25
-    maxStep = 5.0
-  EndIf
-  errorMinutes = currentMinutes - targetMinutes
-  errorW = targetW - controlW
-  If Abs(errorW) <= deadbandW
-    gBatteryAutoDrainReason$ = "On target"
-    gBatteryAutoDrainLastAdjust = now
-    If Abs(gBatteryAutoDrainIntegral) > 0.01
-      gBatteryAutoDrainIntegral * 0.80
-    EndIf
-    WriteBatteryDrainHelperTrace("on target", targetMinutes, currentMinutes, errorMinutes, controlW, usableMWh, gBatteryCpuLoadTarget, #False, targetW, errorW, BatteryPhaseName(phase))
-    RefreshBatteryCpuLoadDisplay()
-    ProcedureReturn
-  EndIf
-  elapsed = #BatteryAutoDrainAdjustSeconds
-  If gBatteryAutoDrainLastAdjust > 0 And now > gBatteryAutoDrainLastAdjust
-    elapsed = now - gBatteryAutoDrainLastAdjust
-  EndIf
-  If gBatteryCpuLoadTarget <= 0 And errorW < 0.0
-    gBatteryAutoDrainIntegral = 0.0
-  ElseIf gBatteryCpuLoadTarget >= 100 And errorW > 0.0
-    gBatteryAutoDrainIntegral = gBatteryAutoDrainIntegral
-  Else
-    gBatteryAutoDrainIntegral + (errorW * (elapsed / 60.0))
-  EndIf
-  If gBatteryAutoDrainIntegral > 30.0 : gBatteryAutoDrainIntegral = 30.0 : EndIf
-  If gBatteryAutoDrainIntegral < -30.0 : gBatteryAutoDrainIntegral = -30.0 : EndIf
-  If phase = #BatteryPhasePluggedDischargingCalibration
-    kp = 5.0
-    ki = 1.2
-  Else
-    kp = 7.0
-    ki = 1.8
-  EndIf
-  desiredLoad = gBatteryCpuLoadTarget + (errorW * kp) + (gBatteryAutoDrainIntegral * ki)
-  delta = desiredLoad - gBatteryCpuLoadTarget
-  If delta > maxStep
-    delta = maxStep
-  ElseIf delta < -maxStep
-    delta = -maxStep
-  EndIf
-  If delta > 0.0 And delta < 1.0
-    delta = 1.0
-  ElseIf delta < 0.0 And delta > -1.0
-    delta = -1.0
-  EndIf
-  target = ClampInt(gBatteryCpuLoadTarget + Round(delta, #PB_Round_Nearest), 0, 100)
-  If target = 0 And errorW > deadbandW
-    target = 10
-  EndIf
-  If target > gBatteryCpuLoadTarget
-    gBatteryAutoDrainReason$ = "Adding load"
-  ElseIf target < gBatteryCpuLoadTarget
-    gBatteryAutoDrainReason$ = "Reducing load"
-  Else
-    gBatteryAutoDrainReason$ = "Holding load"
-  EndIf
-  If target <> gBatteryCpuLoadTarget Or force
-    StartBatteryCpuLoad(target)
-  EndIf
-  gBatteryAutoDrainLastAdjust = now
-  WriteBatteryDrainHelperTrace(gBatteryAutoDrainReason$, targetMinutes, currentMinutes, errorMinutes, controlW, usableMWh, target, #False, targetW, errorW, BatteryPhaseName(phase))
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-Procedure StopBatteryCpuLoad(logEvent.i = #True)
-  Protected i.i
-  Protected hadLoad.i = Bool(gBatteryCpuLoadTarget > 0 Or gBatteryCpuLoadThreadCount > 0)
-  If logEvent
-    gBatteryAutoDrainActive = #False
-  EndIf
-  gBatteryCpuLoadTarget = 0
-  If gBatteryAutoDrainActive = #False
-    gBatteryAutoDrainReason$ = ""
-    gBatteryAutoDrainFilteredW = 0.0
-  EndIf
-  If gBatteryCpuLoadThreadCount > 0
-    gBatteryCpuLoadStop = #True
-    For i = 0 To gBatteryCpuLoadThreadCount - 1
-      If gBatteryCpuLoadThreads(i)
-        WaitThread(gBatteryCpuLoadThreads(i), 500)
-        gBatteryCpuLoadThreads(i) = 0
-      EndIf
-    Next
-    gBatteryCpuLoadThreadCount = 0
-  EndIf
-  If logEvent And hadLoad
-    WriteBatteryTestRow("CPU load stopped", #True)
-  EndIf
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-Procedure CompleteLenovoCalibrationReset()
-  If gBatteryTestActive = #False Or gBatteryTestLenovoReset = #False
-    ProcedureReturn
-  EndIf
-  gBatteryTestActive = #False
-  gBatteryTestHasSummary = #True
-  gBatteryTestEndTime = Date()
-  If gBattery\Valid
-    gBatteryTestEndTime = gBattery\Timestamp
-    gBatteryTestEndPercent = gBattery\Percent
-    gBatteryTestEndRemainingMWh = gBattery\RemainingMWh
-  Else
-    gBatteryTestEndPercent = gBatteryTestStartPercent
-    gBatteryTestEndRemainingMWh = gBatteryTestStartRemainingMWh
-  EndIf
-  gBatteryAutoDrainActive = #False
-  StopBatteryCpuLoad(#False)
-  WriteBatteryTestRow("battery calibration completed - " + BatteryTestShortSummary(), #True)
-  SaveBatteryTestReportFile("battery_calibration_completed")
-  gBatteryTestLenovoReset = #False
-  gBatteryTestVendorAuto = #False
-  RefreshBatteryTestDisplay()
-EndProcedure
-
-Procedure RefreshBatteryTest()
-  Protected now.q
-  Protected elapsed.q
-  Protected watts.d
-  Protected deltaMWh.d
-  Protected phase$
-  Protected calibrationNow.i
-  If gBattery\Valid = #False
-    RefreshBatteryTestDisplay()
-    ProcedureReturn
-  EndIf
-  phase$ = BatteryTestPhase()
-  calibrationNow = Bool(gBattery\Connected And gBattery\DisconnectedBattery And gBattery\Charging = #False)
-  If calibrationNow And gBatteryTestActive = #False And gBatteryTestHasSummary = #False
-    ResetBatteryTestWorkflowState()
-    BeginBatteryTestSession("Vendor calibration detected")
-    gBatteryTestVendorAuto = #True
-    gBatteryTestCalibrationActive = #True
-    gBatteryTestCalibrationKnown = #True
-    WriteBatteryTestRow("start vendor calibration monitor - plugged in discharging", #True)
-  EndIf
-  If gBatteryTestCalibrationKnown = #False Or calibrationNow <> gBatteryTestCalibrationActive
-    If calibrationNow
-      WriteBatteryTestRow("vendor calibration detected - plugged in discharging", #True)
-    ElseIf gBatteryTestCalibrationKnown
-      WriteBatteryTestRow("vendor calibration ended - " + phase$, #True)
-    EndIf
-    gBatteryTestCalibrationActive = calibrationNow
-    gBatteryTestCalibrationKnown = #True
-  EndIf
-  If gBatteryTestLenovoReset
-    If calibrationNow And gBatteryTestLenovoSawPluggedDrain = #False
-      BeginBatteryTestSession("Battery calibration")
-      gBatteryTestLenovoReset = #True
-      gBatteryTestLenovoSawPluggedDrain = #True
-      gBatteryTestLenovoSawCharging = #False
-      WriteBatteryTestRow("battery calibration plugged-in discharge started", #True)
-      If gBatteryAutoDrainActive = #False
-        StartAutoDrainTarget()
-      EndIf
-    EndIf
-    If gBattery\Charging
-      If gBatteryTestLenovoSawCharging = #False
-        WriteBatteryTestRow("battery calibration charge recovery started", #True)
-      EndIf
-      gBatteryTestLenovoSawCharging = #True
-      If gBatteryAutoDrainActive Or gBatteryCpuLoadTarget > 0
-        gBatteryAutoDrainActive = #False
-        StopBatteryCpuLoad(#False)
-        WriteBatteryTestRow("battery calibration drain helper stopped for charging", #True)
-      EndIf
-    EndIf
-  EndIf
-  If gBatteryTestActive = #False
-    RefreshBatteryTestDisplay()
-    ProcedureReturn
-  EndIf
-  now = gBattery\Timestamp
-  If gBatteryTestLastTime > 0 And now > gBatteryTestLastTime
-    elapsed = now - gBatteryTestLastTime
-    deltaMWh = gBatteryTestLastRemainingMWh - gBattery\RemainingMWh
-    If deltaMWh > 0.0
-      gBatteryTestUsedMWh + deltaMWh
-    ElseIf deltaMWh < 0.0
-      gBatteryTestChargedMWh + Abs(deltaMWh)
-    EndIf
-    If gBattery\DisconnectedBattery And gBattery\Charging = #False
-      gBatteryTestDischargeSeconds + elapsed
-      watts = gBattery\DischargeRateMW / 1000.0
-      If watts > 0.0
-        gBatteryTestDischargeWattSeconds + (watts * elapsed)
-      EndIf
-    ElseIf gBattery\Charging
-      gBatteryTestChargeSeconds + elapsed
-      watts = gBattery\ChargeRateMW / 1000.0
-      If watts > 0.0
-        gBatteryTestChargeWattSeconds + (watts * elapsed)
-      EndIf
-    EndIf
-  EndIf
-  gBatteryTestLastTime = now
-  gBatteryTestLastRemainingMWh = gBattery\RemainingMWh
-  If now - gBatteryTestLastLogTime >= #BatteryTestSampleSeconds
-    WriteBatteryTestRow("sample - " + phase$ + " elapsed " + BatteryTestElapsedText(now - gBatteryTestStartTime), #True)
-    gBatteryTestLastLogTime = now
-  EndIf
-  UpdateAutoDrainTarget()
-  If gBatteryTestLenovoReset And gBatteryTestLenovoSawPluggedDrain And gBatteryTestLenovoSawCharging
-    If gBattery\Connected And gBattery\DisconnectedBattery = #False And gBattery\Charging = #False
-      CompleteLenovoCalibrationReset()
-      ProcedureReturn
-    EndIf
-  EndIf
-  RefreshBatteryTestDisplay()
-EndProcedure
-
-Procedure RefreshBatteryTestDisplay()
-  Protected phase$
-  Protected estimate$
-  Protected fastEstimate.i
-  Protected elapsed.q
-  Protected summary$
-  If MainWindowVisible() = #False
-    ProcedureReturn
-  EndIf
-  If IsGadget(#GadgetBatteryTestPhase) = #False
-    ProcedureReturn
-  EndIf
-  phase$ = BatteryTestPhase()
-  If gBattery\Valid
-    fastEstimate = BatteryTestFastEstimateMinutes()
-    If gBattery\Charging And gBattery\EstimateValid
-      estimate$ = FormatBatteryMinutes(gBattery\EstimateMinutes) + " to full target"
-    ElseIf gBattery\DisconnectedBattery And fastEstimate >= 0
-      estimate$ = FormatBatteryMinutes(fastEstimate) + " to empty target"
-    ElseIf gBattery\DisconnectedBattery And gBattery\EstimateValid
-      estimate$ = FormatBatteryMinutes(gBattery\EstimateMinutes) + " average"
-    ElseIf gBattery\RuntimeValid
-      estimate$ = FormatBatteryMinutes(gBattery\RuntimeMinutes) + " Windows"
-    Else
-      estimate$ = "Calculating"
-    EndIf
-    SetGadgetTextIfChanged(#GadgetBatteryTestPercent, StrD(gBattery\Percent, 1) + "%")
-    SetGadgetTextIfChanged(#GadgetBatteryTestRemaining, StrD(gBattery\RemainingMWh, 0) + " mWh")
-    SetGadgetTextIfChanged(#GadgetBatteryTestWatts, FormatSignedBatteryWatts(gBattery\DischargeRateMW, gBattery\ChargeRateMW))
-    SetGadgetTextIfChanged(#GadgetBatteryTestEstimate, estimate$)
-  Else
-    SetGadgetTextIfChanged(#GadgetBatteryTestPercent, "Unknown")
-    SetGadgetTextIfChanged(#GadgetBatteryTestRemaining, "Unknown")
-    SetGadgetTextIfChanged(#GadgetBatteryTestWatts, "Unknown")
-    SetGadgetTextIfChanged(#GadgetBatteryTestEstimate, "Unknown")
-  EndIf
-  If gBatteryTestActive
-    elapsed = Date() - gBatteryTestStartTime
-  ElseIf gBatteryTestHasSummary
-    elapsed = gBatteryTestEndTime - gBatteryTestStartTime
-  Else
-    elapsed = 0
-  EndIf
-  SetGadgetTextIfChanged(#GadgetBatteryTestPhase, phase$)
-  SetGadgetTextIfChanged(#GadgetBatteryTestMode, BatteryTestMode())
-  SetGadgetTextIfChanged(#GadgetBatteryTestGuide, BatteryTestGuide())
-  SetGadgetTextIfChanged(#GadgetBatteryTestElapsed, BatteryTestElapsedText(elapsed))
-  summary$ = BatteryTestUiSummary()
-  SetGadgetTextIfChanged(#GadgetBatteryTestSummary, summary$)
-  DisableGadget(#GadgetBatteryTestStart, Bool(gBatteryTestActive))
-  DisableGadget(#GadgetBatteryTestLenovo, Bool(gBatteryTestActive))
-  DisableGadget(#GadgetBatteryTestEnd, Bool(gBatteryTestActive = #False))
-  DisableGadget(#GadgetBatteryTestOpenReport, Bool(LatestBatteryReportPath() = ""))
-  RefreshBatteryCpuLoadDisplay()
-EndProcedure
-
-; At app startup, compare current boot time with the saved boot time. If the PC
-; booted and the last terminal event was not Shutdown, log improper shutdown.
 Procedure LogStartupPowerEvents()
   Protected bootTime.q = CurrentBootTime()
   Protected lastEvent$ = LastBatteryEventName()
@@ -5744,7 +5208,7 @@ Procedure QueryBatteryStatus()
   Protected output$
   Protected line$
   Protected i.i
-  Protected status.SYSTEM_POWER_STATUS
+  Protected cheap.CheapPowerStatus
   Protected percent.d
   Protected runtimeSeconds.q
   Protected runtimeMinutes.q
@@ -5786,30 +5250,34 @@ Procedure QueryBatteryStatus()
         percent = (gBattery\RemainingMWh / gBattery\FullMWh) * 100.0
         If percent > 100.0 : percent = 100.0 : EndIf
         gBattery\Percent = percent
-      ElseIf GetSystemPowerStatus_(@status) And status\BatteryLifePercent <= 100
-        gBattery\Percent = status\BatteryLifePercent
+      ElseIf QueryCheapPowerStatus(@cheap) And cheap\PercentValid
+        gBattery\Percent = cheap\Percent
       EndIf
       ProcedureReturn
     EndIf
   Next
 
-  If GetSystemPowerStatus_(@status)
+  If QueryCheapPowerStatus(@cheap)
     gBattery\Valid = #True
     gBattery\Timestamp = Date()
-    gBattery\Connected = Bool(status\ACLineStatus <> 0)
-    gBattery\Charging = Bool(status\BatteryFlag & 8)
+    If cheap\AcKnown
+      gBattery\Connected = cheap\Connected
+    EndIf
+    If cheap\ChargingKnown
+      gBattery\Charging = cheap\Charging
+    EndIf
     gBattery\EnergySaverOn = WindowsEnergySaverActive()
     RememberBatteryPowerState(gBattery\Connected, gBattery\Charging)
-    If status\BatteryLifePercent <= 100
-      gBattery\Percent = status\BatteryLifePercent
+    If cheap\PercentValid
+      gBattery\Percent = cheap\Percent
     EndIf
-    gBattery\RuntimeValid = Bool(status\BatteryLifeTime > 0 And status\BatteryLifeTime < 864000)
+    gBattery\RuntimeValid = cheap\RuntimeValid
     If gBattery\RuntimeValid
-      gBattery\RuntimeMinutes = status\BatteryLifeTime / 60
+      gBattery\RuntimeMinutes = cheap\RuntimeMinutes
     Else
       gBattery\RuntimeMinutes = -1
     EndIf
-    gBattery\DisconnectedBattery = Bool(status\ACLineStatus = 0 Or (gBattery\Charging = #False And gBattery\RuntimeValid))
+    gBattery\DisconnectedBattery = Bool((cheap\AcKnown And cheap\Connected = #False) Or (gBattery\Charging = #False And gBattery\RuntimeValid))
   EndIf
 EndProcedure
 
@@ -6279,7 +5747,7 @@ Procedure WriteBatteryLog(force.i = #False)
     line$ + "," + StrD(gBattery\InstantDrainPctPerHour, 2)
     line$ + "," + StrD(smoothedRateForLog, 2)
     line$ + "," + Str(gBattery\CycleCount)
-    line$ + ",battery,,," + BatteryLogBrightnessText()
+    line$ + "," + #BatteryLogRowBattery$ + ",,," + BatteryLogBrightnessText()
     line$ + "," + Str(gBattery\EnergySaverOn)
     WriteStringN(file, line$)
     CloseFile(file)
@@ -6303,6 +5771,9 @@ EndProcedure
 Procedure.i DesiredBatteryRefreshSeconds()
   Protected seconds.i = ClampInt(gSettings\BatteryRefreshSeconds, 5, 3600)
   If BatteryTestTabVisible()
+    If gBatteryTestWorkflow$ = "Plan comparison" And gBatteryCompareStage <> #BatteryCompareInactive And gBatteryCompareStage <> #BatteryCompareComplete
+      ProcedureReturn seconds
+    EndIf
     ProcedureReturn 1
   EndIf
   If MainWindowVisible() = #False And seconds < #BatteryHiddenRefreshSeconds
@@ -6311,12 +5782,17 @@ Procedure.i DesiredBatteryRefreshSeconds()
   ProcedureReturn seconds
 EndProcedure
 
-; Refresh live battery data on the configured cadence. Static capacity data is
+; Refresh detailed battery data on the configured cadence. Static capacity data is
 ; queried only when missing or once per day to keep startup/refresh light.
 Procedure RefreshBattery(force.i = #False, forceLog.i = #False)
   Protected now.q = Date()
   If force = #False And gLastBatteryRefresh > 0 And now - gLastBatteryRefresh < DesiredBatteryRefreshSeconds()
-    ProcedureReturn
+    If BatteryPowerStateChangedFromSystem()
+      force = #True
+      forceLog = #True
+    Else
+      ProcedureReturn
+    EndIf
   EndIf
   QueryBatteryStatic(Bool(gBattery\FullMWh <= 0.0))
   QueryBatteryStatus()
@@ -6332,2212 +5808,10 @@ Procedure RefreshBattery(force.i = #False, forceLog.i = #False)
 EndProcedure
 
 ; powercfg wrappers keep all plan manipulation in one place.
-Procedure.i RunPowerCfg(arguments$)
-  ProcedureReturn RunExitCode("powercfg.exe", arguments$)
-EndProcedure
+XIncludeFile "PowerPilot_PlanProcessPowerApi.pb"
 
-Procedure.s RunPowerCfgCapture(arguments$)
-  ProcedureReturn RunCapture("powercfg.exe", arguments$)
-EndProcedure
+XIncludeFile "PowerPilot_ThemeAndPopups.pb"
 
-; Extract the first GUID from powercfg output.
-Procedure.s FindGuidInText(text$)
-  Protected re.i
-  Protected result$
-  re = CreateRegularExpression(#PB_Any, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-  If re
-    If ExamineRegularExpression(re, text$)
-      If NextRegularExpressionMatch(re)
-        result$ = RegularExpressionMatchString(re)
-      EndIf
-    EndIf
-    FreeRegularExpression(re)
-  EndIf
-  ProcedureReturn LCase(result$)
-EndProcedure
-
-; Helpers for converting GUID pointers returned by powrprof.dll into strings.
-Procedure.s HexPart(value.q, width.i)
-  ProcedureReturn RSet(LCase(Hex(value)), width, "0")
-EndProcedure
-
-Procedure.s GuidPointerText(*guid)
-  Protected text$
-  If *guid = 0
-    ProcedureReturn ""
-  EndIf
-
-  text$ = HexPart(PeekL(*guid) & $FFFFFFFF, 8)
-  text$ + "-" + HexPart(PeekW(*guid + 4) & $FFFF, 4)
-  text$ + "-" + HexPart(PeekW(*guid + 6) & $FFFF, 4)
-  text$ + "-" + HexPart(PeekA(*guid + 8) & $FF, 2) + HexPart(PeekA(*guid + 9) & $FF, 2)
-  text$ + "-" + HexPart(PeekA(*guid + 10) & $FF, 2) + HexPart(PeekA(*guid + 11) & $FF, 2)
-  text$ + HexPart(PeekA(*guid + 12) & $FF, 2) + HexPart(PeekA(*guid + 13) & $FF, 2)
-  text$ + HexPart(PeekA(*guid + 14) & $FF, 2) + HexPart(PeekA(*guid + 15) & $FF, 2)
-  ProcedureReturn text$
-EndProcedure
-
-Procedure.i SetGuidFromText(guidText$, *guid.GuidValue)
-  Protected compact$ = RemoveString(LCase(guidText$), "-")
-  Protected i.i
-  If *guid = 0 Or Len(compact$) <> 32
-    ProcedureReturn #False
-  EndIf
-  *guid\Data1 = Val("$" + Mid(compact$, 1, 8))
-  *guid\Data2 = Val("$" + Mid(compact$, 9, 4))
-  *guid\Data3 = Val("$" + Mid(compact$, 13, 4))
-  For i = 0 To 7
-    *guid\Data4[i] = Val("$" + Mid(compact$, 17 + (i * 2), 2))
-  Next
-  ProcedureReturn #True
-EndProcedure
-
-; Load powrprof lazily. Some Windows builds expose different overlay APIs, so
-; GetWindowsPowerModeGuid falls back between them.
-Procedure EnsurePowerApi()
-  If gPowerApiTried
-    ProcedureReturn
-  EndIf
-  gPowerApiTried = #True
-  gPowrProfLibrary = OpenLibrary(#PB_Any, "powrprof.dll")
-  If gPowrProfLibrary
-    gPowerGetActiveScheme = GetFunction(gPowrProfLibrary, "PowerGetActiveScheme")
-    gPowerSetActiveScheme = GetFunction(gPowrProfLibrary, "PowerSetActiveScheme")
-    gPowerGetEffectiveOverlayScheme = GetFunction(gPowrProfLibrary, "PowerGetEffectiveOverlayScheme")
-    gPowerGetUserConfiguredACPowerMode = GetFunction(gPowrProfLibrary, "PowerGetUserConfiguredACPowerMode")
-    gPowerGetUserConfiguredDCPowerMode = GetFunction(gPowrProfLibrary, "PowerGetUserConfiguredDCPowerMode")
-    gPowerReadACValueIndex = GetFunction(gPowrProfLibrary, "PowerReadACValueIndex")
-    gPowerReadDCValueIndex = GetFunction(gPowrProfLibrary, "PowerReadDCValueIndex")
-  EndIf
-EndProcedure
-
-Procedure.i SetActiveSchemeByGuid(schemeGuid$)
-  Protected guid.GuidValue
-  EnsurePowerApi()
-  ; Prefer the native powrprof activation path. On some Windows 11 systems the
-  ; same normal user can activate the scheme through PowerSetActiveScheme while
-  ; `powercfg /SETACTIVE` returns "Access is denied"; keeping powercfg as a
-  ; fallback still helps older or unusual builds where the API entry point is
-  ; unavailable.
-  If gPowerSetActiveScheme And SetGuidFromText(schemeGuid$, @guid)
-    If gPowerSetActiveScheme(0, @guid) = #ERROR_SUCCESS
-      ProcedureReturn #True
-    EndIf
-  EndIf
-  ProcedureReturn Bool(RunPowerCfg("/SETACTIVE " + schemeGuid$) = 0)
-EndProcedure
-
-; Read a GUID from one of the powrprof overlay callbacks.
-Procedure.s ReadPowerGuidValue(callback.PowerGetGuidValueProto)
-  Protected *guid
-  Protected result$
-  If callback = 0
-    ProcedureReturn ""
-  EndIf
-  *guid = AllocateMemory(16)
-  If *guid
-    If callback(*guid) = #ERROR_SUCCESS
-      result$ = GuidPointerText(*guid)
-    EndIf
-    FreeMemory(*guid)
-  EndIf
-  ProcedureReturn result$
-EndProcedure
-
-; API path for active plan GUID. powercfg text parsing is kept as fallback.
-Procedure.s GetActiveSchemeGuidByApi()
-  Protected activeScheme.i
-  Protected guid$
-  EnsurePowerApi()
-  If gPowerGetActiveScheme And gPowerGetActiveScheme(0, @activeScheme) = #ERROR_SUCCESS And activeScheme
-    guid$ = GuidPointerText(activeScheme)
-    LocalFree_(activeScheme)
-  EndIf
-  ProcedureReturn guid$
-EndProcedure
-
-; Use GetSystemPowerStatus for a cheap AC/DC check when choosing AC/DC overlay.
-Procedure.i CurrentPowerSupplyIsBattery()
-  Protected status.SYSTEM_POWER_STATUS
-  If GetSystemPowerStatus_(@status)
-    ProcedureReturn Bool(status\ACLineStatus = 0)
-  EndIf
-  ProcedureReturn #False
-EndProcedure
-
-; Resolve Windows power mode overlay. Prefer the effective overlay; fall back to
-; the user-configured AC/DC overlay when effective overlay is unavailable.
-Procedure.s GetWindowsPowerModeGuid()
-  Protected guid$
-  EnsurePowerApi()
-
-  guid$ = ReadPowerGuidValue(gPowerGetEffectiveOverlayScheme)
-  If guid$ <> ""
-    ProcedureReturn guid$
-  EndIf
-
-  If CurrentPowerSupplyIsBattery()
-    guid$ = ReadPowerGuidValue(gPowerGetUserConfiguredDCPowerMode)
-  Else
-    guid$ = ReadPowerGuidValue(gPowerGetUserConfiguredACPowerMode)
-  EndIf
-  ProcedureReturn guid$
-EndProcedure
-
-; Load process-throttling APIs lazily. If unavailable, maintenance throttling is
-; simply skipped.
-Procedure EnsureProcessThrottleApi()
-  If gThrottleApiTried
-    ProcedureReturn
-  EndIf
-  gThrottleApiTried = #True
-  gKernelLibrary = OpenLibrary(#PB_Any, "kernel32.dll")
-  If gKernelLibrary
-    gSetProcessInformation = GetFunction(gKernelLibrary, "SetProcessInformation")
-    gGetProcessInformation = GetFunction(gKernelLibrary, "GetProcessInformation")
-  EndIf
-EndProcedure
-
-; Avoid throttling the foreground process, even if its exe name matches a
-; maintenance process pattern.
-Procedure.i ForegroundProcessId()
-  Protected hwnd.i = GetForegroundWindow_()
-  Protected pid.i
-  If hwnd
-    GetWindowThreadProcessId_(hwnd, @pid)
-  EndIf
-  ProcedureReturn pid
-EndProcedure
-
-; Conservative allowlist of background maintenance processes that are safe to
-; place in EcoQoS while Windows is in efficiency mode.
-Procedure.i IsMaintenanceThrottleProcessName(exeName$)
-  Select LCase(exeName$)
-    Case "searchindexer.exe", "searchprotocolhost.exe", "searchfilterhost.exe"
-      ProcedureReturn #True
-    Case "sdxhelper.exe", "officec2rclient.exe", "officeclicktorun.exe"
-      ProcedureReturn #True
-    Case "microsoftedgeupdate.exe"
-      ProcedureReturn #True
-  EndSelect
-  ProcedureReturn #False
-EndProcedure
-
-; Apply or clear EcoQoS execution-speed throttling on one process.
-Procedure.i SetProcessEcoThrottle(pid.i, enable.i)
-  Protected processHandle.i
-  Protected state.ProcessPowerThrottlingState
-  Protected stateSize.i = SizeOf(ProcessPowerThrottlingState)
-  Protected queried.i
-  Protected result.i
-
-  If pid <= 0
-    ProcedureReturn #False
-  EndIf
-  EnsureProcessThrottleApi()
-  If gSetProcessInformation = 0
-    ProcedureReturn #False
-  EndIf
-
-  processHandle = OpenProcess_(#PROCESS_SET_INFORMATION | #PROCESS_QUERY_LIMITED_INFORMATION, #False, pid)
-  If processHandle = 0
-    ProcedureReturn #False
-  EndIf
-
-  state\Version = #PROCESS_POWER_THROTTLING_CURRENT_VERSION
-  If gGetProcessInformation
-    queried = gGetProcessInformation(processHandle, #ProcessPowerThrottling, @state, stateSize)
-  EndIf
-  If queried = #False
-    state\Version = #PROCESS_POWER_THROTTLING_CURRENT_VERSION
-    state\ControlMask = 0
-    state\StateMask = 0
-  EndIf
-
-  If enable
-    state\ControlMask = state\ControlMask | #PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-    state\StateMask = state\StateMask | #PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-  Else
-    If state\ControlMask & #PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-      state\ControlMask = state\ControlMask ! #PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-    EndIf
-    If state\StateMask & #PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-      state\StateMask = state\StateMask ! #PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-    EndIf
-  EndIf
-
-  result = gSetProcessInformation(processHandle, #ProcessPowerThrottling, @state, stateSize)
-  CloseHandle_(processHandle)
-  ProcedureReturn Bool(result)
-EndProcedure
-
-; Scan processes at a modest cadence and apply EcoQoS only to the allowlist.
-Procedure.i ApplyMaintenanceThrottling(enable.i, force.i = #False)
-  Protected now.q = ElapsedMilliseconds()
-  Protected snapshot.i
-  Protected entry.PowerPilotProcessEntry32
-  Protected foregroundPid.i = ForegroundProcessId()
-  Protected exeName$
-  Protected changed.i
-
-  If gSettings\ThrottleMaintenance = #False
-    enable = #False
-  EndIf
-  If force = #False And enable And gMaintenanceThrottleActive And now - gLastMaintenanceThrottleScan < #ThrottleScanMs
-    ProcedureReturn 0
-  EndIf
-  If force = #False And enable = #False And gMaintenanceThrottleActive = #False
-    ProcedureReturn 0
-  EndIf
-
-  EnsureProcessThrottleApi()
-  If gSetProcessInformation = 0
-    ProcedureReturn 0
-  EndIf
-
-  snapshot = CreateToolhelp32Snapshot_(#TH32CS_SNAPPROCESS, 0)
-  If snapshot = #INVALID_HANDLE_VALUE
-    ProcedureReturn 0
-  EndIf
-
-  entry\dwSize = SizeOf(PowerPilotProcessEntry32)
-  If Process32First_(snapshot, @entry)
-    Repeat
-      exeName$ = PeekS(@entry\szExeFile[0])
-      If IsMaintenanceThrottleProcessName(exeName$) And entry\th32ProcessID <> foregroundPid
-        If SetProcessEcoThrottle(entry\th32ProcessID, enable)
-          changed + 1
-        EndIf
-      EndIf
-    Until Process32Next_(snapshot, @entry) = #False
-  EndIf
-  CloseHandle_(snapshot)
-
-  gMaintenanceThrottleActive = Bool(enable)
-  gLastMaintenanceThrottleScan = now
-  ProcedureReturn changed
-EndProcedure
-
-; Deep idle saver also marks PowerPilot itself as background/EcoQoS while the
-; window is hidden. Clear it when visible so the GUI stays responsive.
-Procedure ApplySelfDeepIdleThrottle()
-  Protected enable.i = Bool(gSettings\DeepIdleSaver And MainWindowVisible() = #False)
-  If enable = gSelfEcoThrottleActive
-    ProcedureReturn
-  EndIf
-  If SetProcessEcoThrottle(GetCurrentProcessId_(), enable)
-    gSelfEcoThrottleActive = enable
-  EndIf
-EndProcedure
-
-; powercfg /L prints plan names in parentheses; this extracts the display name.
-Procedure.s SchemeNameFromPowerCfgLine(line$)
-  Protected p1.i = FindString(line$, "(", 1)
-  Protected p2.i
-  If p1
-    p2 = FindString(line$, ")", p1 + 1)
-    If p2 > p1
-      ProcedureReturn Mid(line$, p1 + 1, p2 - p1 - 1)
-    EndIf
-  EndIf
-  ProcedureReturn ""
-EndProcedure
-
-; Any plan create/delete/rename can invalidate both name->GUID and GUID->name.
-Procedure InvalidateSchemeCache()
-  gSchemeCacheValid = #False
-  gCachedActiveName$ = ""
-  ClearMap(gSchemeGuidByName())
-  ClearMap(gSchemeNameByGuid())
-EndProcedure
-
-; Rebuild the scheme maps from powercfg /L.
-Procedure RefreshSchemeCache()
-  Protected output$ = ReplaceString(RunPowerCfgCapture("/L"), #CR$, "")
-  Protected line$
-  Protected guid$
-  Protected name$
-  Protected i.i
-
-  ClearMap(gSchemeGuidByName())
-  ClearMap(gSchemeNameByGuid())
-  For i = 1 To CountString(output$, #LF$) + 1
-    line$ = StringField(output$, i, #LF$)
-    guid$ = FindGuidInText(line$)
-    name$ = SchemeNameFromPowerCfgLine(line$)
-    If guid$ <> "" And name$ <> ""
-      gSchemeNameByGuid(guid$) = name$
-      gSchemeGuidByName(LCase(name$)) = guid$
-    EndIf
-  Next
-  gSchemeCacheValid = #True
-EndProcedure
-
-; Active plan GUID is read from powrprof when possible, then from powercfg.
-Procedure.s GetActiveSchemeGuid()
-  Protected guid$ = GetActiveSchemeGuidByApi()
-  If guid$ = ""
-    guid$ = FindGuidInText(RunPowerCfgCapture("/GETACTIVESCHEME"))
-  EndIf
-  ProcedureReturn guid$
-EndProcedure
-
-; Resolve a Windows plan GUID from its display name, refreshing once on miss.
-Procedure.s GetSchemeGuidByName(planName$, forceRefresh.i = #False)
-  Protected key$ = LCase(planName$)
-  If forceRefresh Or gSchemeCacheValid = #False
-    RefreshSchemeCache()
-  EndIf
-  If FindMapElement(gSchemeGuidByName(), key$)
-    ProcedureReturn gSchemeGuidByName()
-  EndIf
-  If forceRefresh = #False
-    RefreshSchemeCache()
-    If FindMapElement(gSchemeGuidByName(), key$)
-      ProcedureReturn gSchemeGuidByName()
-    EndIf
-  EndIf
-  ProcedureReturn ""
-EndProcedure
-
-; Resolve a Windows plan name from its GUID, refreshing once on miss.
-Procedure.s GetSchemeNameByGuid(schemeGuid$, forceRefresh.i = #False)
-  schemeGuid$ = LCase(schemeGuid$)
-  If forceRefresh Or gSchemeCacheValid = #False
-    RefreshSchemeCache()
-  EndIf
-  If FindMapElement(gSchemeNameByGuid(), schemeGuid$)
-    ProcedureReturn gSchemeNameByGuid()
-  EndIf
-  If forceRefresh = #False
-    RefreshSchemeCache()
-    If FindMapElement(gSchemeNameByGuid(), schemeGuid$)
-      ProcedureReturn gSchemeNameByGuid()
-    EndIf
-  EndIf
-  ProcedureReturn ""
-EndProcedure
-
-; Set one AC or DC power setting value through powercfg.
-Procedure.i SetSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, value.i)
-  Protected mode$ = "/SETDCVALUEINDEX "
-  If acMode
-    mode$ = "/SETACVALUEINDEX "
-  EndIf
-  ProcedureReturn RunPowerCfg(mode$ + schemeGuid$ + " " + subgroup$ + " " + setting$ + " " + Str(value))
-EndProcedure
-
-; Some processor settings are not available on every CPU/firmware combination.
-; Optional writes intentionally ignore the result.
-Procedure TrySetSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, value.i)
-  SetSchemeValue(schemeGuid$, acMode, subgroup$, setting$, value)
-EndProcedure
-
-; Windows exposes several generation-specific maximum-frequency aliases.
-Procedure SetFrequencyCaps(schemeGuid$, acMode.i, mhz.i)
-  TrySetSchemeValue(schemeGuid$, acMode, "SUB_PROCESSOR", "PROCFREQMAX", mhz)
-  TrySetSchemeValue(schemeGuid$, acMode, "SUB_PROCESSOR", "PROCFREQMAX1", mhz)
-  TrySetSchemeValue(schemeGuid$, acMode, "SUB_PROCESSOR", "PROCFREQMAX2", mhz)
-EndProcedure
-
-; Windows low/reserve/critical battery settings are controlled on PowerPilot's
-; managed plans. They stay separate from PowerPilot's estimate-only Empty at.
-; Only DC values are written because these thresholds matter while the device is
-; on battery. The user can still choose "Do nothing" for low/critical actions,
-; but the warning levels are kept ordered so Windows accepts the plan values.
-; Reserve uses the raw Windows GUID because the short BATLEVELRESERVE alias is
-; not available on every system. If Windows protects that write for the current
-; user, the installer or an elevated refresh can apply it later.
-Procedure.i ConfigureBatterySleepFloor(schemeGuid$)
-  Protected floor.i = ClampInt(gSettings\BatteryCriticalPercent, 1, 99)
-  Protected lowWarning.i = ClampInt(gSettings\BatteryLowWarningPercent, floor + 1, 100)
-  Protected reserve.i = ClampInt(gSettings\BatteryReservePercent, floor, 100)
-  Protected lowAction.i = ClampInt(gSettings\BatteryLowAction, #BatteryActionDoNothing, #BatteryActionShutdown)
-  Protected criticalAction.i = ClampInt(gSettings\BatteryCriticalAction, #BatteryActionDoNothing, #BatteryActionShutdown)
-  If schemeGuid$ = ""
-    ProcedureReturn #False
-  EndIf
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", "BATFLAGSLOW", 1)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", "BATLEVELLOW", lowWarning)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", "BATACTIONLOW", lowAction)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", "BATFLAGSCRIT", 1)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", "BATACTIONCRIT", criticalAction)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", "BATLEVELCRIT", floor)
-  If SetSchemeValue(schemeGuid$, #False, "SUB_BATTERY", #BatteryReserveLevelSetting$, reserve) <> 0
-    LogAction("Reserve battery level needs elevated Windows permission; installer can apply it.")
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-; Windows Energy Saver is a hidden power setting. Threshold 100 alone can make
-; Settings show "turns on at 100%" while the always-use policy stays off, so
-; PowerPilot writes both the threshold and policy values for its plans.
-; In controlled mode the Battery plan uses policy=aggressive and threshold=100;
-; Maximum/Balanced use a zero DC threshold so they do not unexpectedly force
-; Energy Saver. In automatic mode all plans use the configured threshold.
-Procedure.i ConfigureEnergySaverPolicy(planName$, schemeGuid$)
-  Protected acThreshold.i = 0
-  Protected dcThreshold.i = ClampInt(gSettings\EnergySaverThreshold, 0, 100)
-  Protected acPolicy.i = #EnergySaverPolicyUser
-  Protected dcPolicy.i = #EnergySaverPolicyUser
-  Protected brightness.i = ClampInt(gSettings\EnergySaverBrightness, 0, 100)
-  If schemeGuid$ = ""
-    ProcedureReturn #False
-  EndIf
-  If gSettings\EnergySaverMode = #EnergySaverPowerPilotControlled
-    If planName$ = #PlanBattery$
-      acThreshold = 100
-      dcThreshold = 100
-      acPolicy = #EnergySaverPolicyAggressive
-      dcPolicy = #EnergySaverPolicyAggressive
-    Else
-      dcThreshold = 0
-    EndIf
-  EndIf
-  TrySetSchemeValue(schemeGuid$, #True, #EnergySaverSubgroup$, #EnergySaverPolicySetting$, acPolicy)
-  TrySetSchemeValue(schemeGuid$, #False, #EnergySaverSubgroup$, #EnergySaverPolicySetting$, dcPolicy)
-  TrySetSchemeValue(schemeGuid$, #True, #EnergySaverSubgroup$, #EnergySaverThresholdSetting$, acThreshold)
-  TrySetSchemeValue(schemeGuid$, #False, #EnergySaverSubgroup$, #EnergySaverThresholdSetting$, dcThreshold)
-  If gSettings\EnergySaverBrightnessEnabled
-    TrySetSchemeValue(schemeGuid$, #True, #EnergySaverSubgroup$, #EnergySaverBrightnessSetting$, brightness)
-    TrySetSchemeValue(schemeGuid$, #False, #EnergySaverSubgroup$, #EnergySaverBrightnessSetting$, brightness)
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-; Apply the non-processor Windows platform-saving knobs.
-; These are intentionally profile-level choices:
-; - All plans keep the Balanced personality so they remain valid on Modern
-;   Standby systems, where Windows allows only Balanced-derived schemes.
-; - Maximum avoids device/GPU idle bias.
-; - Balanced uses low-power GPU only on DC.
-; - Battery adds device idle, GPU, PCIe, standby-network, display, disk, sleep,
-;   hibernate, and wake-timer savings.
-; The values complement the visible processor controls without adding more UI.
-Procedure.i ConfigurePlatformPowerPolicy(planName$, schemeGuid$)
-  If schemeGuid$ = ""
-    ProcedureReturn #False
-  EndIf
-
-  Select planName$
-    Case #PlanFull$
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #PowerPlanPersonalitySetting$, #PowerPlanPersonalityBalanced)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #PowerPlanPersonalitySetting$, #PowerPlanPersonalityBalanced)
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #DeviceIdleSetting$, #DeviceIdlePerformance)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #DeviceIdleSetting$, #DeviceIdlePerformance)
-      TrySetSchemeValue(schemeGuid$, #True, #GraphicsSubgroup$, #GpuPreferencePolicySetting$, #GpuPreferenceDefault)
-      TrySetSchemeValue(schemeGuid$, #False, #GraphicsSubgroup$, #GpuPreferencePolicySetting$, #GpuPreferenceDefault)
-      TrySetSchemeValue(schemeGuid$, #True, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkOff)
-      TrySetSchemeValue(schemeGuid$, #False, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkModerate)
-
-    Case #PlanBalanced$
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #PowerPlanPersonalitySetting$, #PowerPlanPersonalityBalanced)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #PowerPlanPersonalitySetting$, #PowerPlanPersonalityBalanced)
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #DeviceIdleSetting$, #DeviceIdlePerformance)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #DeviceIdleSetting$, #DeviceIdlePowerSavings)
-      TrySetSchemeValue(schemeGuid$, #True, #GraphicsSubgroup$, #GpuPreferencePolicySetting$, #GpuPreferenceDefault)
-      TrySetSchemeValue(schemeGuid$, #False, #GraphicsSubgroup$, #GpuPreferencePolicySetting$, #GpuPreferenceLowPower)
-      TrySetSchemeValue(schemeGuid$, #True, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkModerate)
-      TrySetSchemeValue(schemeGuid$, #False, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkMaximum)
-
-    Case #PlanBattery$
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #PowerPlanPersonalitySetting$, #PowerPlanPersonalityBalanced)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #PowerPlanPersonalitySetting$, #PowerPlanPersonalityBalanced)
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #DeviceIdleSetting$, #DeviceIdlePowerSavings)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #DeviceIdleSetting$, #DeviceIdlePowerSavings)
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #DisconnectedStandbyModeSetting$, #DisconnectedStandbyNormal)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #DisconnectedStandbyModeSetting$, #DisconnectedStandbyAggressive)
-      TrySetSchemeValue(schemeGuid$, #True, #NoSubgroup$, #ConnectivityStandbySetting$, #StandbyNetworkingManaged)
-      TrySetSchemeValue(schemeGuid$, #False, #NoSubgroup$, #ConnectivityStandbySetting$, #StandbyNetworkingDisabled)
-      TrySetSchemeValue(schemeGuid$, #True, #GraphicsSubgroup$, #GpuPreferencePolicySetting$, #GpuPreferenceLowPower)
-      TrySetSchemeValue(schemeGuid$, #False, #GraphicsSubgroup$, #GpuPreferencePolicySetting$, #GpuPreferenceLowPower)
-      TrySetSchemeValue(schemeGuid$, #True, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkMaximum)
-      TrySetSchemeValue(schemeGuid$, #False, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkMaximum)
-      TrySetSchemeValue(schemeGuid$, #True, #DiskSubgroup$, #DiskIdleSetting$, 0)
-      TrySetSchemeValue(schemeGuid$, #False, #DiskSubgroup$, #DiskIdleSetting$, #BatteryPlanDiskDcSeconds)
-      TrySetSchemeValue(schemeGuid$, #True, #DisplaySubgroup$, #DisplayIdleSetting$, #BatteryPlanDisplayAcSeconds)
-      TrySetSchemeValue(schemeGuid$, #False, #DisplaySubgroup$, #DisplayIdleSetting$, #BatteryPlanDisplayDcSeconds)
-      TrySetSchemeValue(schemeGuid$, #True, #SleepSubgroup$, #SleepIdleSetting$, 0)
-      TrySetSchemeValue(schemeGuid$, #False, #SleepSubgroup$, #SleepIdleSetting$, #BatteryPlanSleepDcSeconds)
-      TrySetSchemeValue(schemeGuid$, #True, #SleepSubgroup$, #HibernateIdleSetting$, 0)
-      TrySetSchemeValue(schemeGuid$, #False, #SleepSubgroup$, #HibernateIdleSetting$, #BatteryPlanHibernateDcSeconds)
-      TrySetSchemeValue(schemeGuid$, #True, #SleepSubgroup$, #WakeTimersSetting$, #WakeTimersEnabled)
-      TrySetSchemeValue(schemeGuid$, #False, #SleepSubgroup$, #WakeTimersSetting$, #WakeTimersDisabled)
-  EndSelect
-
-  ProcedureReturn #True
-EndProcedure
-
-; Apply all PowerPilot-owned processor settings to one Windows scheme. The
-; visible plan editor controls the headline values; this routine also sets
-; hidden ramp, boost-policy, cooling, and parking values for consistency.
-Procedure.i ConfigureScheme(*plan.PlanDefinition, schemeGuid$)
-  Protected acMinState.i = 5
-  Protected dcMinState.i = 5
-  Protected acCoreParkingMin.i = 100
-  Protected dcCoreParkingMin.i = 25
-  Protected acCoreParkingMin1.i = 100
-  Protected dcCoreParkingMin1.i = 25
-  Protected acCoreParkingMin2.i = 100
-  Protected dcCoreParkingMin2.i = 25
-
-  If schemeGuid$ = ""
-    ProcedureReturn #False
-  EndIf
-
-  ; Core parking differs by profile. Battery can park aggressively when deep
-  ; idle saver is enabled; Maximum keeps cores awake for responsiveness.
-  If *plan\Name = #PlanBattery$
-    If gSettings\DeepIdleSaver
-      acCoreParkingMin = 0
-      dcCoreParkingMin = 0
-      acCoreParkingMin1 = 0
-      dcCoreParkingMin1 = 0
-      acCoreParkingMin2 = 0
-      dcCoreParkingMin2 = 0
-    Else
-      acCoreParkingMin = 50
-      dcCoreParkingMin = 10
-      acCoreParkingMin1 = 50
-      dcCoreParkingMin1 = 10
-      acCoreParkingMin2 = 50
-      dcCoreParkingMin2 = 10
-    EndIf
-  ElseIf *plan\Name = #PlanBalanced$
-    acCoreParkingMin1 = 0
-    dcCoreParkingMin1 = 0
-    acCoreParkingMin2 = 0
-    dcCoreParkingMin2 = 0
-  ElseIf *plan\Name = #PlanFull$
-    acMinState = 20
-    dcMinState = 10
-    dcCoreParkingMin = 100
-    dcCoreParkingMin1 = 100
-    dcCoreParkingMin2 = 100
-  EndIf
-
-  ; AC values.
-  SetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFEPP", *plan\AcEpp)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFEPP1", *plan\AcEpp)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFEPP2", *plan\AcEpp)
-  SetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFBOOSTMODE", *plan\AcBoostMode)
-  SetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PROCTHROTTLEMAX", *plan\AcMaxState)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PROCTHROTTLEMAX1", *plan\AcMaxState)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PROCTHROTTLEMAX2", *plan\AcMaxState)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PROCTHROTTLEMIN", acMinState)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PROCTHROTTLEMIN1", acMinState)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PROCTHROTTLEMIN2", acMinState)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "CPMINCORES", acCoreParkingMin)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "CPMINCORES1", acCoreParkingMin1)
-  TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "CPMINCORES2", acCoreParkingMin2)
-  SetFrequencyCaps(schemeGuid$, #True, *plan\AcFreqMHz)
-  SetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "SYSCOOLPOL", *plan\AcCooling)
-
-  ; DC values.
-  SetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFEPP", *plan\DcEpp)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFEPP1", *plan\DcEpp)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFEPP2", *plan\DcEpp)
-  SetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFBOOSTMODE", *plan\DcBoostMode)
-  SetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PROCTHROTTLEMAX", *plan\DcMaxState)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PROCTHROTTLEMAX1", *plan\DcMaxState)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PROCTHROTTLEMAX2", *plan\DcMaxState)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PROCTHROTTLEMIN", dcMinState)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PROCTHROTTLEMIN1", dcMinState)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PROCTHROTTLEMIN2", dcMinState)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "CPMINCORES", dcCoreParkingMin)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "CPMINCORES1", dcCoreParkingMin1)
-  TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "CPMINCORES2", dcCoreParkingMin2)
-  SetFrequencyCaps(schemeGuid$, #False, *plan\DcFreqMHz)
-  SetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "SYSCOOLPOL", *plan\DcCooling)
-  ConfigureBatterySleepFloor(schemeGuid$)
-  ConfigureEnergySaverPolicy(*plan\Name, schemeGuid$)
-  ConfigurePlatformPowerPolicy(*plan\Name, schemeGuid$)
-
-  ; Profile-specific hidden boost/ramp tuning. These calls are optional because
-  ; many firmware packages hide or omit some aliases.
-  If *plan\Name = #PlanBattery$
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "IDLEDISABLE", 0)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "IDLEDISABLE", 0)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFBOOSTPOL", 0)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFBOOSTPOL", 0)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTHRESHOLD", 80)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTHRESHOLD", 90)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTHRESHOLD1", 80)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTHRESHOLD1", 90)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTHRESHOLD", 20)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTHRESHOLD", 10)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTHRESHOLD1", 20)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTHRESHOLD1", 10)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTIME", 3)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTIME", 4)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTIME1", 3)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTIME1", 4)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "LATENCYHINTEPP", 100)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "LATENCYHINTEPP", 100)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "LATENCYHINTEPP1", 100)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "LATENCYHINTEPP1", 100)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "LATENCYHINTEPP2", 100)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "LATENCYHINTEPP2", 100)
-  ElseIf *plan\Name = #PlanBalanced$
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "IDLEDISABLE", 0)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "IDLEDISABLE", 0)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFBOOSTPOL", 60)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFBOOSTPOL", 40)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFBOOSTPOL1", 60)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFBOOSTPOL1", 40)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTHRESHOLD", 30)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTHRESHOLD", 90)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTHRESHOLD1", 30)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTHRESHOLD1", 90)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTHRESHOLD", 10)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTHRESHOLD", 30)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTHRESHOLD1", 10)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTHRESHOLD1", 30)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTIME1", 1)
-  ElseIf *plan\Name = #PlanFull$
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "IDLEDISABLE", 0)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "IDLEDISABLE", 0)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFBOOSTPOL", 100)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFBOOSTPOL", 80)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFBOOSTPOL1", 100)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFBOOSTPOL1", 80)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTHRESHOLD", 10)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTHRESHOLD", 20)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTHRESHOLD1", 10)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTHRESHOLD1", 20)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTHRESHOLD", 5)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTHRESHOLD", 10)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTHRESHOLD1", 5)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTHRESHOLD1", 10)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTIME", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFINCTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFINCTIME1", 1)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTIME", 3)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTIME", 2)
-    TrySetSchemeValue(schemeGuid$, #True, "SUB_PROCESSOR", "PERFDECTIME1", 3)
-    TrySetSchemeValue(schemeGuid$, #False, "SUB_PROCESSOR", "PERFDECTIME1", 2)
-  EndIf
-
-  ProcedureReturn #True
-EndProcedure
-
-; Duplicate the selected base Windows plan, then rename it into a PowerPilot
-; fixed plan. This preserves OEM hidden defaults where possible.
-Procedure.s DuplicateBaseScheme(baseGuid$, planName$, description$)
-  Protected output$
-  Protected newGuid$
-  If baseGuid$ = ""
-    baseGuid$ = "SCHEME_BALANCED"
-  EndIf
-  output$ = RunPowerCfgCapture("/DUPLICATESCHEME " + baseGuid$)
-  newGuid$ = FindGuidInText(output$)
-  If newGuid$ <> ""
-    RunPowerCfg("/CHANGENAME " + newGuid$ + " " + QuoteArgument(planName$) + " " + QuoteArgument(description$))
-    InvalidateSchemeCache()
-  EndIf
-  ProcedureReturn newGuid$
-EndProcedure
-
-; Create a missing plan or refresh an existing fixed plan in place.
-Procedure.i EnsurePlanInstalled(index.i, baseGuid$)
-  Protected guid$ = GetSchemeGuidByName(gPlans(index)\Name)
-  If guid$ = ""
-    guid$ = DuplicateBaseScheme(baseGuid$, gPlans(index)\Name, gPlans(index)\Description)
-  EndIf
-  If guid$ = ""
-    ProcedureReturn #False
-  EndIf
-  ProcedureReturn ConfigureScheme(@gPlans(index), guid$)
-EndProcedure
-
-; Delete only PowerPilot-owned and old prototype-owned plans.
-Procedure DeleteManagedPlanCopies()
-  Protected output$ = ReplaceString(RunPowerCfgCapture("/L"), #CR$, "")
-  Protected line$
-  Protected name$
-  Protected guid$
-  Protected i.i
-
-  For i = 1 To CountString(output$, #LF$) + 1
-    line$ = StringField(output$, i, #LF$)
-    guid$ = FindGuidInText(line$)
-    name$ = SchemeNameFromPowerCfgLine(line$)
-    If guid$ <> "" And IsManagedPlanName(name$)
-      RunPowerCfg("/DELETE " + guid$)
-    EndIf
-  Next
-  InvalidateSchemeCache()
-EndProcedure
-
-; Create or refresh the three fixed plans from a chosen base. During force
-; rebase, switch away from any managed plan before deleting old copies.
-Procedure.i CreateManagedPlansFromBase(baseGuid$, forceRebase.i = #False)
-  Protected baseName$ = GetSchemeNameByGuid(baseGuid$, #True)
-  Protected activeGuid$
-  Protected activeName$
-  Protected i.i
-
-  If baseGuid$ = "" Or IsManagedPlanName(baseName$)
-    baseGuid$ = "SCHEME_BALANCED"
-  EndIf
-
-  If forceRebase
-    activeGuid$ = GetActiveSchemeGuid()
-    activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
-    If IsManagedPlanName(activeName$)
-      SetActiveSchemeByGuid(baseGuid$)
-      gCachedActiveGuid$ = ""
-      gCachedActiveName$ = ""
-      gLastObservedActiveGuid$ = ""
-    EndIf
-    DeleteManagedPlanCopies()
-  EndIf
-
-  For i = 0 To 2
-    If EnsurePlanInstalled(i, baseGuid$) = #False
-      LogAction("Failed to create or refresh " + gPlans(i)\Name + ".")
-      ProcedureReturn #False
-    EndIf
-  Next
-  RefreshSchemeCache()
-  LogAction("PowerPilot plans refreshed from the selected Windows plan.")
-  ProcedureReturn #True
-EndProcedure
-
-Procedure.i CreateManagedPlans()
-  ProcedureReturn CreateManagedPlansFromBase(GetActiveSchemeGuid(), #True)
-EndProcedure
-
-; Fast installer/update check: if all three plans exist, avoid recreating them.
-Procedure.i ManagedPlansInstalled()
-  Protected i.i
-  RefreshSchemeCache()
-  For i = 0 To 2
-    If GetSchemeGuidByName(gPlans(i)\Name) = ""
-      ProcedureReturn #False
-    EndIf
-  Next
-  ProcedureReturn #True
-EndProcedure
-
-; Re-select the active PowerPilot plan after bulk writes. Most powercfg values
-; take effect immediately, but reactivating the current scheme nudges Windows to
-; reload the whole policy set and clears PowerPilot's cached active-plan state.
-Procedure ReactivateActiveManagedPlanIfNeeded()
-  Protected activeGuid$ = GetActiveSchemeGuid()
-  Protected activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
-  If IsManagedPlanName(activeName$)
-    SetActiveSchemeByGuid(activeGuid$)
-    gCachedActiveGuid$ = ""
-    gCachedActiveName$ = ""
-    gLastObservedActiveGuid$ = ""
-  EndIf
-EndProcedure
-
-; Reapply the full current plan definition to all existing managed plans. This
-; is used by installer/update repair so new hidden settings reach already
-; installed plans without forcing a destructive rebase or changing GUIDs.
-Procedure.i ApplyFullPlanSettingsToManagedPlans()
-  Protected i.i
-  Protected guid$
-  Protected changed.i
-  RefreshSchemeCache()
-  For i = 0 To 2
-    guid$ = GetSchemeGuidByName(gPlans(i)\Name)
-    If guid$ = ""
-      ProcedureReturn 0
-    EndIf
-    If ConfigureScheme(@gPlans(i), guid$)
-      changed + 1
-    EndIf
-  Next
-  If changed > 0
-    ReactivateActiveManagedPlanIfNeeded()
-  EndIf
-  ProcedureReturn changed
-EndProcedure
-
-; Reapply only the Windows battery sleep floor to existing managed plans. This
-; keeps Min percent changes quick while avoiding a full processor-plan rewrite.
-Procedure.i ApplyBatterySleepFloorToManagedPlans()
-  Protected i.i
-  Protected guid$
-  Protected changed.i
-  For i = 0 To 2
-    guid$ = GetSchemeGuidByName(gPlans(i)\Name)
-    If guid$ <> ""
-      If ConfigureBatterySleepFloor(guid$)
-        changed + 1
-      EndIf
-    EndIf
-  Next
-  ProcedureReturn changed
-EndProcedure
-
-; Reapply only Windows Energy Saver settings to existing managed plans when the
-; Plans tab Energy Saver mode changes.
-Procedure.i ApplyEnergySaverPolicyToManagedPlans()
-  Protected i.i
-  Protected guid$
-  Protected changed.i
-  For i = 0 To 2
-    guid$ = GetSchemeGuidByName(gPlans(i)\Name)
-    If guid$ <> ""
-      If ConfigureEnergySaverPolicy(gPlans(i)\Name, guid$)
-        changed + 1
-      EndIf
-    EndIf
-  Next
-  If changed > 0
-    ReactivateActiveManagedPlanIfNeeded()
-  EndIf
-  ProcedureReturn changed
-EndProcedure
-
-Procedure RememberNormalPowerPlan(schemeGuid$, schemeName$)
-  If schemeGuid$ = ""
-    ProcedureReturn
-  EndIf
-  If schemeName$ = ""
-    schemeName$ = GetSchemeNameByGuid(schemeGuid$, #True)
-  EndIf
-  If schemeName$ = "" Or IsManagedPlanName(schemeName$)
-    ProcedureReturn
-  EndIf
-  schemeGuid$ = LCase(schemeGuid$)
-  If LCase(gSettings\NormalPlanGuid) <> schemeGuid$ Or gSettings\NormalPlanName <> schemeName$
-    gSettings\NormalPlanGuid = schemeGuid$
-    gSettings\NormalPlanName = schemeName$
-    SaveSettings()
-    RefreshBatterySaverSummary()
-  EndIf
-EndProcedure
-
-Procedure.s PreferredNormalPowerPlanGuid()
-  Protected guid$ = LCase(gSettings\NormalPlanGuid)
-  Protected name$
-  If guid$ <> ""
-    name$ = GetSchemeNameByGuid(guid$, #True)
-    If name$ <> "" And IsManagedPlanName(name$) = #False
-      ProcedureReturn guid$
-    EndIf
-  EndIf
-  If gSettings\NormalPlanName <> ""
-    guid$ = GetSchemeGuidByName(gSettings\NormalPlanName, #True)
-    If guid$ <> ""
-      name$ = GetSchemeNameByGuid(guid$, #True)
-      If name$ <> "" And IsManagedPlanName(name$) = #False
-        ProcedureReturn guid$
-      EndIf
-    EndIf
-  EndIf
-  ProcedureReturn "SCHEME_BALANCED"
-EndProcedure
-
-Procedure.i RestoreNormalPowerPlanForExit()
-  Protected activeGuid$ = GetActiveSchemeGuid()
-  Protected activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
-  Protected normalGuid$
-  If gSettings\RestoreNormalPlanOnExit = #False
-    ProcedureReturn #False
-  EndIf
-  If IsManagedPlanName(activeName$) = #False
-    ProcedureReturn #False
-  EndIf
-  normalGuid$ = PreferredNormalPowerPlanGuid()
-  If normalGuid$ <> "" And SetActiveSchemeByGuid(normalGuid$)
-    gCachedActiveGuid$ = ""
-    gCachedActiveName$ = ""
-    gLastObservedActiveGuid$ = ""
-    LogAction("Normal Windows power plan restored.")
-    ProcedureReturn #True
-  EndIf
-  ProcedureReturn #False
-EndProcedure
-
-; Installer entry point. Persist the user's startup preference, create missing
-; managed plans, and refresh the full policy on existing managed plans. The
-; installer owns the actual Windows startup registration.
-Procedure.i InstallRefresh()
-  gSettings\AutoStartWithApp = #True
-  SaveSettings()
-  If ManagedPlansInstalled() = #False
-    ProcedureReturn CreateManagedPlansFromBase(GetActiveSchemeGuid(), #False)
-  EndIf
-  If ApplyFullPlanSettingsToManagedPlans() = 3
-    ProcedureReturn #True
-  EndIf
-  ProcedureReturn #False
-EndProcedure
-
-; Hidden app launches are used after install and from the Windows startup entry.
-; Reapply saved PowerPilot settings there so plan values, battery floors,
-; Energy Saver policy, and hidden platform tuning are current before following
-; the active Windows power mode.
-Procedure.i ApplyHiddenStartupSettings()
-  If ManagedPlansInstalled() = #False
-    ProcedureReturn CreateManagedPlansFromBase(GetActiveSchemeGuid(), #False)
-  EndIf
-  ProcedureReturn Bool(ApplyFullPlanSettingsToManagedPlans() = 3)
-EndProcedure
-
-; Uninstall/cleanup path. If a managed plan is active, switch to Balanced before
-; deleting owned plans.
-Procedure.i CleanupManagedPlans()
-  Protected output$ = ReplaceString(RunPowerCfgCapture("/L"), #CR$, "")
-  Protected line$
-  Protected name$
-  Protected guid$
-  Protected activeGuid$ = GetActiveSchemeGuid()
-  Protected active$ = GetSchemeNameByGuid(activeGuid$, #True)
-  Protected i.i
-
-  If IsManagedPlanName(active$)
-    SetActiveSchemeByGuid("381b4222-f694-41f0-9685-ff5bb260df2e")
-    gCachedActiveGuid$ = ""
-    gCachedActiveName$ = ""
-  EndIf
-
-  For i = 1 To CountString(output$, #LF$) + 1
-    line$ = StringField(output$, i, #LF$)
-    guid$ = FindGuidInText(line$)
-    If guid$ <> ""
-      name$ = SchemeNameFromPowerCfgLine(line$)
-      If IsManagedPlanName(name$)
-        RunPowerCfg("/DELETE " + guid$)
-      EndIf
-    EndIf
-  Next
-
-  InvalidateSchemeCache()
-  LogAction("Managed PowerPilot and legacy Codex plans removed.")
-  ProcedureReturn #True
-EndProcedure
-
-; Activate a fixed PowerPilot plan, recreating missing managed plans if needed.
-Procedure.i ActivatePlanByName(planName$)
-  Protected guid$ = GetSchemeGuidByName(planName$)
-  If guid$ = ""
-    CreateManagedPlans()
-    guid$ = GetSchemeGuidByName(planName$)
-  EndIf
-  If guid$ = ""
-    LogAction("Plan is not installed: " + planName$)
-    ProcedureReturn #False
-  EndIf
-  If SetActiveSchemeByGuid(guid$)
-    gSettings\LastPlan = NormalizePlanName(planName$)
-    SaveSettings()
-    gCachedActiveGuid$ = ""
-    gCachedActiveName$ = ""
-    LogAction(planName$ + " activated.")
-    ProcedureReturn #True
-  EndIf
-  LogAction("Failed to activate " + planName$ + ".")
-  ProcedureReturn #False
-EndProcedure
-
-; UI helpers. PureBasic gadgets are plain child windows, so View scaling is
-; handled by remembering each gadget's base rectangle and applying one scale
-; factor to the child HWNDs. That keeps the source layout readable in base
-; coordinates while still allowing the user to resize the whole app.
-Procedure.i MainWindowVisible()
-  If IsWindow(#WindowMain) = #False
-    ProcedureReturn #False
-  EndIf
-  If gWindowPreparingForDisplay
-    ProcedureReturn #True
-  EndIf
-  ProcedureReturn Bool(IsWindowVisible_(WindowID(#WindowMain)) <> 0)
-EndProcedure
-
-Procedure.i EnsureSingleInstance()
-  gSingleInstanceMutex = CreateMutex_(0, #True, "Local\PowerPilot.SingleInstance")
-  If gSingleInstanceMutex And GetLastError_() = #ERROR_ALREADY_EXISTS
-    CloseHandle_(gSingleInstanceMutex)
-    gSingleInstanceMutex = 0
-    ProcedureReturn #False
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-Procedure.i FindRunningPowerPilotWindowCallback(hwnd.i, lParam.i)
-  Protected title$ = Space(128)
-  If GetWindowText_(hwnd, @title$, 128)
-    title$ = Trim(title$)
-    If title$ = #AppFullName$ Or Left(title$, Len(#AppName$ + " v")) = #AppName$ + " v"
-      gFoundPowerPilotWindow = hwnd
-      ProcedureReturn #False
-    EndIf
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-Procedure.i FindRunningPowerPilotWindow()
-  gFoundPowerPilotWindow = 0
-  EnumWindows_(@FindRunningPowerPilotWindowCallback(), 0)
-  ProcedureReturn gFoundPowerPilotWindow
-EndProcedure
-
-Procedure.i SignalRunningInstanceToShow()
-  Protected hwnd.i = FindRunningPowerPilotWindow()
-  If hwnd
-    PostMessage_(hwnd, #WM_POWERPILOT_SHOW, 0, 0)
-    ProcedureReturn #True
-  EndIf
-  ProcedureReturn #False
-EndProcedure
-
-Procedure.i BatteryGraphTabVisible()
-  If MainWindowVisible() = #False Or IsGadget(#GadgetPanel) = #False
-    ProcedureReturn #False
-  EndIf
-  ProcedureReturn Bool(GetGadgetState(#GadgetPanel) = #TabBatteryGraph)
-EndProcedure
-
-Procedure.i BatteryTestTabVisible()
-  If MainWindowVisible() = #False Or IsGadget(#GadgetPanel) = #False
-    ProcedureReturn #False
-  EndIf
-  ProcedureReturn Bool(GetGadgetState(#GadgetPanel) = #TabBatteryTest)
-EndProcedure
-
-Procedure SetGadgetTextIfChanged(gadget.i, text$)
-  If IsGadget(gadget) And GetGadgetText(gadget) <> text$
-    SetGadgetText(gadget, text$)
-  EndIf
-EndProcedure
-
-; Coordinate helpers keep three concerns separate:
-; - logical UI scale from the user's window size
-; - Windows DPI scale reported by PureBasic/DesktopScaled*
-; - drawing stroke scale for canvas content such as the battery graph
-Procedure.i UiScaledCoord(value.i, scale.d)
-  ProcedureReturn Round(value * scale, #PB_Round_Nearest)
-EndProcedure
-
-Procedure.i UiScaleInt(value.i)
-  ProcedureReturn UiScaledCoord(value, gUiScale)
-EndProcedure
-
-Procedure.i UiDpiScaleX(value.i)
-  ProcedureReturn DesktopScaledX(UiScaleInt(value))
-EndProcedure
-
-Procedure.i UiDpiScaleY(value.i)
-  ProcedureReturn DesktopScaledY(UiScaleInt(value))
-EndProcedure
-
-Procedure.d UiDpiStrokeScale()
-  ProcedureReturn gUiScale * ((DesktopResolutionX() + DesktopResolutionY()) / 2.0)
-EndProcedure
-
-Procedure EnsureUiFonts(fontSize.i = #UiFontBaseSize)
-  Protected newUi.i
-  Protected newBold.i
-  Protected oldUi.i
-  Protected oldBold.i
-  fontSize = ClampInt(fontSize, #UiFontMinSize, #UiFontMaxSize)
-  If gUiFontSize <> fontSize Or gFontUi = 0 Or gFontBold = 0
-    newUi = LoadFont(#PB_Any, "Segoe UI", fontSize)
-    newBold = LoadFont(#PB_Any, "Segoe UI", fontSize, #PB_Font_Bold)
-    If newUi And newBold
-      oldUi = gFontUi
-      oldBold = gFontBold
-      gFontUi = newUi
-      gFontBold = newBold
-      gUiFontSize = fontSize
-      If oldUi : FreeFont(oldUi) : EndIf
-      If oldBold : FreeFont(oldBold) : EndIf
-    Else
-      If newUi : FreeFont(newUi) : EndIf
-      If newBold : FreeFont(newBold) : EndIf
-    EndIf
-  EndIf
-  If gFontUi
-    SetGadgetFont(#PB_Default, FontID(gFontUi))
-  EndIf
-EndProcedure
-
-; Bold gadgets are tracked separately because resizing can reload the shared
-; Segoe UI fonts. PureBasic does not remember which gadgets were manually
-; bolded after the default font changes, so this list reapplies them.
-Procedure UseBoldFont(gadget.i)
-  If IsGadget(gadget) And gFontBold
-    SetGadgetFont(gadget, FontID(gFontBold))
-    ForEach gUiBoldHwnds()
-      If gUiBoldHwnds() = GadgetID(gadget)
-        ProcedureReturn
-      EndIf
-    Next
-    AddElement(gUiBoldHwnds())
-    gUiBoldHwnds() = GadgetID(gadget)
-  EndIf
-EndProcedure
-
-Procedure ApplyUiFontsToLayout()
-  If gFontUi = 0
-    ProcedureReturn
-  EndIf
-  ForEach gUiLayout()
-    If IsWindow_(gUiLayout()\Hwnd)
-      SendMessage_(gUiLayout()\Hwnd, #WM_SETFONT, FontID(gFontUi), #True)
-    EndIf
-  Next
-  If gFontBold
-    ForEach gUiBoldHwnds()
-      If IsWindow_(gUiBoldHwnds())
-        SendMessage_(gUiBoldHwnds(), #WM_SETFONT, FontID(gFontBold), #True)
-      EndIf
-    Next
-  EndIf
-EndProcedure
-
-Procedure.i StoreUiChildLayoutCallback(hwnd.i, lParam.i)
-  Protected rc.RECT
-  Protected pt.POINT
-  Protected parent.i = GetParent_(hwnd)
-  If parent = 0
-    ProcedureReturn #True
-  EndIf
-  If GetWindowRect_(hwnd, @rc)
-    pt\x = rc\left
-    pt\y = rc\top
-    ScreenToClient_(parent, @pt)
-    AddElement(gUiLayout())
-    gUiLayout()\Hwnd = hwnd
-    gUiLayout()\Gadget = GetDlgCtrlID_(hwnd)
-    gUiLayout()\Parent = parent
-    gUiLayout()\X = pt\x
-    gUiLayout()\Y = pt\y
-    gUiLayout()\Width = rc\right - rc\left
-    gUiLayout()\Height = rc\bottom - rc\top
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-Procedure StoreUiBaseLayout()
-  Protected rc.RECT
-  ClearList(gUiLayout())
-  If IsWindow(#WindowMain)
-    If GetClientRect_(WindowID(#WindowMain), @rc)
-      gUiBaseClientWidth = rc\right - rc\left
-      gUiBaseClientHeight = rc\bottom - rc\top
-    Else
-      gUiBaseClientWidth = DesktopScaledX(#MainWindowBaseWidth)
-      gUiBaseClientHeight = DesktopScaledY(#MainWindowBaseHeight)
-    EndIf
-    EnumChildWindows_(WindowID(#WindowMain), @StoreUiChildLayoutCallback(), 0)
-  EndIf
-EndProcedure
-
-Procedure ApplyPlanListColumnWidths()
-  Protected listWidth.i
-  Protected planWidth.i
-  Protected installedWidth.i
-  Protected purposeWidth.i
-  If IsGadget(#GadgetPlanList) = #False
-    ProcedureReturn
-  EndIf
-  ; The Purpose text is the useful part of this list, so it receives all spare
-  ; width after the fixed Plan and Installed columns are sized for their labels.
-  listWidth = GadgetWidth(#GadgetPlanList)
-  planWidth = UiScaledCoord(176, gUiScale)
-  installedWidth = UiScaledCoord(78, gUiScale)
-  purposeWidth = listWidth - planWidth - installedWidth - UiScaledCoord(12, gUiScale)
-  If purposeWidth < UiScaledCoord(260, gUiScale)
-    purposeWidth = UiScaledCoord(260, gUiScale)
-  EndIf
-  SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, planWidth, 0)
-  SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, installedWidth, 1)
-  SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, purposeWidth, 2)
-EndProcedure
-
-Procedure ApplyPanelTabSpacing()
-  Protected paddingX.i = UiDpiScaleX(6)
-  Protected paddingY.i = UiDpiScaleY(3)
-  If IsGadget(#GadgetPanel) = #False
-    ProcedureReturn
-  EndIf
-  ; TCM_SETPADDING spaces the native tab captions without changing tab styles.
-  ; Style mutations such as TCS_BUTTONS can disturb TextGadget backgrounds on
-  ; PureBasic panel pages.
-  SendMessage_(GadgetID(#GadgetPanel), $132B, 0, (paddingX & $FFFF) | ((paddingY & $FFFF) << 16))
-  InvalidateRect_(GadgetID(#GadgetPanel), 0, #True)
-EndProcedure
-
-Procedure BeginThemeTab()
-  Protected container.i
-  Protected width.i = #MainWindowBaseWidth - 24
-  Protected height.i = #MainWindowBaseHeight - 94
-  If IsGadget(#GadgetPanel)
-    width = GetGadgetAttribute(#GadgetPanel, #PB_Panel_ItemWidth)
-    height = GetGadgetAttribute(#GadgetPanel, #PB_Panel_ItemHeight)
-  EndIf
-  If width <= 0 : width = #MainWindowBaseWidth - 24 : EndIf
-  If height <= 0 : height = #MainWindowBaseHeight - 94 : EndIf
-  ; A borderless container gives each tab a real paintable surface. It avoids
-  ; relying on the native tab control's white page background in dark mode.
-  ; Keep it inside PureBasic's documented panel item area so the outer tab
-  ; frame remains visible; oversizing this container hides the panel frame.
-  container = ContainerGadget(#PB_Any, 0, 0, width, height, #PB_Container_BorderLess)
-  If IsGadget(container)
-    AddElement(gThemePageContainers())
-    gThemePageContainers() = container
-  EndIf
-EndProcedure
-
-Procedure.s PanelTabTitle(index.i)
-  Select index
-    Case 0 : ProcedureReturn "Overview"
-    Case 1 : ProcedureReturn "Plans"
-    Case 2 : ProcedureReturn "Battery Saver"
-    Case 3 : ProcedureReturn "PowerPilot Log"
-    Case 4 : ProcedureReturn "Battery Graph"
-    Case 5 : ProcedureReturn "Battery Stats"
-    Case 6 : ProcedureReturn "Power Use"
-    Case 7 : ProcedureReturn "Battery Test"
-    Case 8 : ProcedureReturn "About"
-  EndSelect
-  ProcedureReturn ""
-EndProcedure
-
-Procedure.i TabBarTotalWidth(padX.i, gap.i)
-  Protected i.i
-  Protected total.i
-  Protected title$
-  For i = 0 To 8
-    title$ = PanelTabTitle(i)
-    total + TextWidth(title$) + (padX * 2)
-    If i < 8
-      total + gap
-    EndIf
-  Next
-  ProcedureReturn total
-EndProcedure
-
-Procedure UseFittedTabFont(width.i, padX.i, gap.i)
-  Protected maxSize.i
-  Protected candidate.i
-  Protected testFont.i
-  Protected total.i
-  Protected chosen.i
-
-  maxSize = #UiFontBaseSize
-  If maxSize < #UiFontMinSize
-    maxSize = #UiFontMinSize
-  EndIf
-
-  For candidate = maxSize To #UiFontMinSize Step -1
-    testFont = LoadFont(#PB_Any, "Segoe UI", candidate)
-    If testFont
-      DrawingFont(FontID(testFont))
-      total = TabBarTotalWidth(padX, gap)
-      If total <= width Or candidate = #UiFontMinSize
-        chosen = candidate
-        If gFontTab And gTabFontSize <> chosen
-          FreeFont(gFontTab)
-          gFontTab = 0
-          gTabFontSize = 0
-        EndIf
-        If gFontTab = 0
-          gFontTab = testFont
-          gTabFontSize = chosen
-          testFont = 0
-        EndIf
-        If testFont
-          FreeFont(testFont)
-        EndIf
-        DrawingFont(FontID(gFontTab))
-        ProcedureReturn
-      EndIf
-      FreeFont(testFont)
-    EndIf
-  Next
-
-  If gFontUi
-    DrawingFont(FontID(gFontUi))
-  EndIf
-EndProcedure
-
-Procedure UseTabDrawingFont()
-  If gFontUi
-    DrawingFont(FontID(gFontUi))
-  EndIf
-EndProcedure
-
-Procedure SetPanelOwnerDraw(enabled.i)
-  Protected style.i
-  If IsGadget(#GadgetPanel) = #False
-    ProcedureReturn
-  EndIf
-  style = GetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE)
-  If enabled
-    If (style & #TCS_OWNERDRAWFIXED) = 0
-      SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, style | #TCS_OWNERDRAWFIXED)
-    EndIf
-  Else
-    If style & #TCS_OWNERDRAWFIXED
-      SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, style - #TCS_OWNERDRAWFIXED)
-    EndIf
-  EndIf
-  SetWindowPos_(GadgetID(#GadgetPanel), 0, 0, 0, 0, 0, #SWP_NOMOVE | #SWP_NOSIZE | #SWP_NOZORDER | #SWP_NOACTIVATE | #SWP_FRAMECHANGED)
-EndProcedure
-
-Procedure.i DrawThemePanelTab(*draw.DrawItemStruct)
-  Protected title$ = PanelTabTitle(*draw\itemID)
-  Protected rc.RECT
-  Protected accentRc.RECT
-  Protected back.i
-  Protected text.i
-  Protected border.i
-  Protected brush.i
-  Protected borderBrush.i
-  Protected accentBrush.i
-  Protected accentHeight.i
-  Protected selected.i
-  Protected oldFont.i
-
-  If gThemeDarkActive = #False
-    ProcedureReturn #False
-  EndIf
-  If title$ = ""
-    ProcedureReturn #False
-  EndIf
-
-  rc = *draw\rcItem
-  rc\left - 1
-  rc\top - 1
-  rc\right + 1
-  rc\bottom + 1
-  selected = Bool(*draw\itemState & #ODS_SELECTED)
-  If selected
-    back = gThemeTabSelectedColor
-    text = gThemeTextColor
-  Else
-    back = gThemeTabRestColor
-    text = gThemeSubtleTextColor
-  EndIf
-  border = gThemeBorderColor
-
-  brush = CreateSolidBrush_(back)
-  If brush
-    FillRect_(*draw\hDC, @rc, brush)
-    DeleteObject_(brush)
-  EndIf
-  borderBrush = CreateSolidBrush_(border)
-  If borderBrush
-    FrameRect_(*draw\hDC, @rc, borderBrush)
-    DeleteObject_(borderBrush)
-  EndIf
-  If selected
-    accentHeight = UiDpiScaleY(2)
-    If accentHeight < 2 : accentHeight = 2 : EndIf
-    accentRc = rc
-    accentRc\top = accentRc\bottom - accentHeight
-    accentBrush = CreateSolidBrush_(gThemeAccentColor)
-    If accentBrush
-      FillRect_(*draw\hDC, @accentRc, accentBrush)
-      DeleteObject_(accentBrush)
-    EndIf
-  EndIf
-  SetBkMode_(*draw\hDC, #TRANSPARENT)
-  SetTextColor_(*draw\hDC, text)
-  If selected And gFontBold
-    oldFont = SelectObject_(*draw\hDC, FontID(gFontBold))
-  ElseIf gFontUi
-    oldFont = SelectObject_(*draw\hDC, FontID(gFontUi))
-  EndIf
-  rc\top + 1
-  rc\bottom - UiDpiScaleY(1)
-  DrawText_(*draw\hDC, title$, Len(title$), @rc, #DT_CENTER | #DT_VCENTER | #DT_SINGLELINE)
-  If oldFont
-    SelectObject_(*draw\hDC, oldFont)
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-Procedure DrawDarkTabBar()
-  Protected selected.i
-  Protected width.i
-  Protected height.i
-  Protected x.i
-  Protected i.i
-  Protected tabWidth.i
-  Protected title$
-  Protected back.i
-  Protected border.i
-  Protected text.i
-  Protected padX.i
-  Protected gap.i
-
-  If gThemeDarkActive = #False
-    ProcedureReturn
-  EndIf
-  If IsGadget(#GadgetDarkTabBar) = #False
-    ProcedureReturn
-  EndIf
-  If StartDrawing(CanvasOutput(#GadgetDarkTabBar)) = 0
-    ProcedureReturn
-  EndIf
-  width = OutputWidth()
-  height = OutputHeight()
-  selected = GetGadgetState(#GadgetPanel)
-  padX = UiScaledCoord(4, gUiScale)
-  gap = UiScaledCoord(1, gUiScale)
-  If gap < 1 : gap = 1 : EndIf
-  If padX < 2 : padX = 2 : EndIf
-  UseTabDrawingFont()
-  If gThemeDarkActive
-    border = gThemeBorderColor
-    text = gThemeTextColor
-  Else
-    border = RGB(220, 220, 220)
-    text = RGB(0, 0, 0)
-  EndIf
-  Box(0, 0, width, height, gThemeBackColor)
-  For i = 0 To 8
-    title$ = PanelTabTitle(i)
-    tabWidth = TextWidth(title$) + (padX * 2)
-    If i = selected
-      back = gThemeTabSelectedColor
-      text = gThemeTextColor
-    Else
-      back = gThemeTabRestColor
-      text = gThemeSubtleTextColor
-    EndIf
-    Box(x, 0, tabWidth, height, back)
-    LineXY(x, 0, x + tabWidth - 1, 0, border)
-    LineXY(x, 0, x, height - 1, border)
-    LineXY(x + tabWidth - 1, 0, x + tabWidth - 1, height - 1, border)
-    LineXY(x, height - 1, x + tabWidth - 1, height - 1, border)
-    If i = selected
-      Box(x + 1, height - UiScaledCoord(3, gUiScale), tabWidth - 2, UiScaledCoord(2, gUiScale), gThemeAccentColor)
-    EndIf
-    DrawText(x + padX, (height - TextHeight(title$)) / 2, title$, text, back)
-    x + tabWidth + gap
-    If x > width
-      Break
-    EndIf
-  Next
-  StopDrawing()
-EndProcedure
-
-Procedure ResizeDarkPanelChrome()
-  Protected panelX.i
-  Protected panelY.i
-  Protected panelW.i
-  Protected panelH.i
-  Protected tabH.i
-  Protected lineSize.i
-  Protected topY.i
-  Protected bottomY.i
-  Protected rightX.i
-  Protected height.i
-
-  If IsGadget(#GadgetPanel) = #False
-    ProcedureReturn
-  EndIf
-  panelX = GadgetX(#GadgetPanel)
-  panelY = GadgetY(#GadgetPanel)
-  panelW = GadgetWidth(#GadgetPanel)
-  panelH = GadgetHeight(#GadgetPanel)
-  tabH = GetGadgetAttribute(#GadgetPanel, #PB_Panel_TabHeight)
-  If tabH <= 0
-    tabH = UiScaledCoord(27, gUiScale)
-  EndIf
-  lineSize = UiScaledCoord(1, gUiScale)
-  If lineSize < 1 : lineSize = 1 : EndIf
-  topY = panelY + tabH
-  bottomY = panelY + panelH - lineSize
-  rightX = panelX + panelW - lineSize
-  height = bottomY - topY + lineSize
-  If height < lineSize : height = lineSize : EndIf
-
-  If IsGadget(#GadgetDarkPanelTopBorder)
-    ResizeGadget(#GadgetDarkPanelTopBorder, panelX, topY, panelW, lineSize)
-  EndIf
-  If IsGadget(#GadgetDarkPanelLeftBorder)
-    ResizeGadget(#GadgetDarkPanelLeftBorder, panelX, topY, lineSize, height)
-  EndIf
-  If IsGadget(#GadgetDarkPanelRightBorder)
-    ResizeGadget(#GadgetDarkPanelRightBorder, rightX, topY, lineSize, height)
-  EndIf
-  If IsGadget(#GadgetDarkPanelBottomBorder)
-    ResizeGadget(#GadgetDarkPanelBottomBorder, panelX, bottomY, panelW, lineSize)
-  EndIf
-EndProcedure
-
-Procedure DrawDarkPanelBorderLines()
-  Protected color.i
-
-  If gThemeDarkActive = #False
-    ProcedureReturn
-  EndIf
-  ResizeDarkPanelChrome()
-  color = gThemeBorderColor
-
-  If IsGadget(#GadgetDarkPanelTopBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelTopBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-
-  If IsGadget(#GadgetDarkPanelLeftBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelLeftBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-
-  If IsGadget(#GadgetDarkPanelRightBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelRightBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-
-  If IsGadget(#GadgetDarkPanelBottomBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelBottomBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-EndProcedure
-
-Procedure SetDarkPanelChromeVisible(visible.i)
-  Protected hidden.i = Bool(visible = #False)
-  If IsGadget(#GadgetDarkTabBar)
-    ; Native owner-drawn tabs handle clicks more reliably than a canvas overlay.
-    HideGadget(#GadgetDarkTabBar, #True)
-  EndIf
-  If visible
-    ResizeDarkPanelChrome()
-  EndIf
-  If IsGadget(#GadgetDarkPanelTopBorder)
-    HideGadget(#GadgetDarkPanelTopBorder, hidden)
-  EndIf
-  If IsGadget(#GadgetDarkPanelLeftBorder)
-    HideGadget(#GadgetDarkPanelLeftBorder, hidden)
-  EndIf
-  If IsGadget(#GadgetDarkPanelRightBorder)
-    HideGadget(#GadgetDarkPanelRightBorder, hidden)
-  EndIf
-  If IsGadget(#GadgetDarkPanelBottomBorder)
-    HideGadget(#GadgetDarkPanelBottomBorder, hidden)
-  EndIf
-EndProcedure
-
-Procedure.i DarkTabIndexAt(mouseX.i)
-  Protected x.i
-  Protected width.i
-  Protected i.i
-  Protected tabWidth.i
-  Protected title$
-  Protected padX.i
-  Protected gap.i
-  If gThemeDarkActive = #False
-    ProcedureReturn -1
-  EndIf
-  If IsGadget(#GadgetDarkTabBar) = #False
-    ProcedureReturn -1
-  EndIf
-  If StartDrawing(CanvasOutput(#GadgetDarkTabBar)) = 0
-    ProcedureReturn -1
-  EndIf
-  width = OutputWidth()
-  padX = UiScaledCoord(4, gUiScale)
-  gap = UiScaledCoord(1, gUiScale)
-  If gap < 1 : gap = 1 : EndIf
-  If padX < 2 : padX = 2 : EndIf
-  UseTabDrawingFont()
-  For i = 0 To 8
-    title$ = PanelTabTitle(i)
-    tabWidth = TextWidth(title$) + (padX * 2)
-    If mouseX >= x And mouseX < x + tabWidth
-      StopDrawing()
-      ProcedureReturn i
-    EndIf
-    x + tabWidth + gap
-  Next
-  StopDrawing()
-  ProcedureReturn -1
-EndProcedure
-
-Procedure DrawFrameLine(gadget.i, color.i)
-  If IsGadget(gadget)
-    If StartDrawing(CanvasOutput(gadget))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-EndProcedure
-
-Procedure DrawThemeFrame(*frame.ThemeFrameLayout)
-  Protected border.i
-  Protected textColor.i
-  Protected titleWidth.i
-  Protected titleHeight.i
-  Protected frameX.i
-  Protected frameRight.i
-  Protected titleX.i
-  Protected titleY.i
-  Protected maxTitleWidth.i
-  Protected topRightX.i
-  Protected topLeftWidth.i
-  Protected topRightWidth.i
-
-  If *frame = 0
-    ProcedureReturn
-  EndIf
-
-  If gThemeDarkActive
-    border = gThemeBorderColor
-    textColor = gThemeTextColor
-  Else
-    border = gThemeBorderColor
-    textColor = RGB(32, 32, 32)
-  EndIf
-
-  If IsGadget(*frame\Gadget)
-    If GetGadgetText(*frame\Gadget) <> *frame\Title
-      *frame\Title = GetGadgetText(*frame\Gadget)
-    EndIf
-  EndIf
-
-  If IsGadget(*frame\TitleGadget)
-    HideGadget(*frame\TitleGadget, #False)
-  EndIf
-  If IsGadget(*frame\TopLeft) : HideGadget(*frame\TopLeft, #False) : EndIf
-  If IsGadget(*frame\TopRight) : HideGadget(*frame\TopRight, #False) : EndIf
-  If IsGadget(*frame\Left) : HideGadget(*frame\Left, #False) : EndIf
-  If IsGadget(*frame\Right) : HideGadget(*frame\Right, #False) : EndIf
-  If IsGadget(*frame\Bottom) : HideGadget(*frame\Bottom, #False) : EndIf
-
-  If IsGadget(*frame\TitleGadget) And IsGadget(*frame\Left) And IsGadget(*frame\Right)
-    If gFontBold
-      SetGadgetFont(*frame\TitleGadget, FontID(gFontBold))
-    ElseIf gFontUi
-      SetGadgetFont(*frame\TitleGadget, FontID(gFontUi))
-    EndIf
-    SetGadgetText(*frame\TitleGadget, *frame\Title)
-    SetGadgetColor(*frame\TitleGadget, #PB_Gadget_FrontColor, textColor)
-    SetGadgetColor(*frame\TitleGadget, #PB_Gadget_BackColor, gThemeBackColor)
-
-    titleWidth = UiScaledCoord(16 + (Len(*frame\Title) * 9), gUiScale)
-    titleHeight = UiScaledCoord(24, gUiScale)
-
-    frameX = GadgetX(*frame\Left)
-    frameRight = GadgetX(*frame\Right)
-    titleX = frameX + UiScaledCoord(8, gUiScale)
-    titleY = GadgetY(*frame\Gadget)
-    maxTitleWidth = frameRight - titleX - UiScaledCoord(4, gUiScale)
-    If maxTitleWidth < UiScaledCoord(40, gUiScale)
-      maxTitleWidth = UiScaledCoord(40, gUiScale)
-    EndIf
-    If titleWidth > maxTitleWidth
-      titleWidth = maxTitleWidth
-    EndIf
-    If titleHeight < UiScaledCoord(20, gUiScale)
-      titleHeight = UiScaledCoord(20, gUiScale)
-    EndIf
-    ResizeGadget(*frame\TitleGadget, titleX, titleY, titleWidth, titleHeight)
-
-    topLeftWidth = titleX - frameX - UiScaledCoord(2, gUiScale)
-    If topLeftWidth < 1 : topLeftWidth = 1 : EndIf
-    ResizeGadget(*frame\TopLeft, frameX, GadgetY(*frame\TopLeft), topLeftWidth, GadgetHeight(*frame\TopLeft))
-    topRightX = titleX + titleWidth
-    topRightWidth = frameRight - topRightX + 1
-    If topRightWidth < 1 : topRightWidth = 1 : EndIf
-    ResizeGadget(*frame\TopRight, topRightX, GadgetY(*frame\TopRight), topRightWidth, GadgetHeight(*frame\TopRight))
-  EndIf
-
-  DrawFrameLine(*frame\TopLeft, border)
-  DrawFrameLine(*frame\TopRight, border)
-  DrawFrameLine(*frame\Left, border)
-  DrawFrameLine(*frame\Right, border)
-  DrawFrameLine(*frame\Bottom, border)
-EndProcedure
-
-Procedure DrawThemeFrames()
-  ForEach gThemeFrames()
-    DrawThemeFrame(@gThemeFrames())
-  Next
-EndProcedure
-
-Procedure SendThemeFramesToBack()
-  ForEach gThemeFrames()
-    ; Line-only frames live outside the active controls. Keeping their natural
-    ; creation order avoids native FrameGadget z-order problems in panels.
-  Next
-EndProcedure
-
-Procedure DrawThemeSurfaces(drawGraph.i = #True)
-  If drawGraph And IsGadget(#GadgetBatteryGraph)
-    DrawBatteryGraph()
-  EndIf
-  DrawThemeFrames()
-  SendThemeFramesToBack()
-  DrawDarkTabBar()
-  DrawDarkPanelBorderLines()
-EndProcedure
-
-Procedure SetThemeFrameTitle(gadget.i, title$)
-  ForEach gThemeFrames()
-    If gThemeFrames()\Gadget = gadget
-      If gThemeFrames()\Title <> title$
-        gThemeFrames()\Title = title$
-      EndIf
-      DrawThemeFrame(@gThemeFrames())
-      ProcedureReturn
-    EndIf
-  Next
-EndProcedure
-
-Procedure.i ThemedFrameGadget(x.i, y.i, width.i, height.i, title$)
-  Protected titleGadget.i
-  Protected lineY.i = y + 12
-  Protected titleWidth.i = 120
-  ; Native FrameGadget borders repaint inconsistently inside the themed tab
-  ; container, especially when switching Light/Dark. Use 1-pixel line gadgets
-  ; plus a title label instead of a full overlay canvas so controls stay active.
-  titleGadget = TextGadget(#PB_Any, x + 8, y, titleWidth, 22, title$)
-  If IsGadget(titleGadget)
-    AddElement(gThemeFrames())
-    gThemeFrames()\Gadget = titleGadget
-    gThemeFrames()\TitleGadget = titleGadget
-    gThemeFrames()\TopLeft = CanvasGadget(#PB_Any, x, lineY, 6, 1)
-    gThemeFrames()\TopRight = CanvasGadget(#PB_Any, x + 8 + titleWidth, lineY, width - titleWidth - 8, 1)
-    gThemeFrames()\Left = CanvasGadget(#PB_Any, x, lineY, 1, height - 13)
-    gThemeFrames()\Right = CanvasGadget(#PB_Any, x + width - 1, lineY, 1, height - 13)
-    gThemeFrames()\Bottom = CanvasGadget(#PB_Any, x, y + height - 2, width, 1)
-    gThemeFrames()\Title = title$
-    DrawThemeFrame(@gThemeFrames())
-    SendThemeFramesToBack()
-  EndIf
-  ProcedureReturn titleGadget
-EndProcedure
-
-Procedure.i WindowsAppsUseDarkTheme()
-  Protected key.i
-  Protected value.l = 1
-  Protected valueType.l
-  Protected valueSize.l = SizeOf(value)
-  Protected result.i = #False
-  If RegOpenKeyEx_(#HKEY_CURRENT_USER, "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", 0, #KEY_QUERY_VALUE, @key) = #ERROR_SUCCESS
-    If RegQueryValueEx_(key, "AppsUseLightTheme", 0, @valueType, @value, @valueSize) = #ERROR_SUCCESS And valueType = #REG_DWORD
-      result = Bool(value = 0)
-    EndIf
-    RegCloseKey_(key)
-  EndIf
-  ProcedureReturn result
-EndProcedure
-
-Procedure.i ThemeUsesDarkMode()
-  Select ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
-    Case #ThemeModeDark
-      ProcedureReturn #True
-    Case #ThemeModeLight
-      ProcedureReturn #False
-  EndSelect
-  ProcedureReturn WindowsAppsUseDarkTheme()
-EndProcedure
-
-Procedure.s ThemeModeName(mode.i)
-  Select ClampInt(mode, #ThemeModeWindows, #ThemeModeDark)
-    Case #ThemeModeLight
-      ProcedureReturn "Light"
-    Case #ThemeModeDark
-      ProcedureReturn "Dark"
-  EndSelect
-  ProcedureReturn "Windows"
-EndProcedure
-
-Procedure ApplyWindowTitleTheme(hwnd.i, dark.i)
-  Protected library.i
-  Protected value.l = Bool(dark)
-  Protected corner.l = 2
-  Protected backdrop.l = 2
-  Protected captionColor.l
-  Protected textColor.l
-  Protected borderColor.l
-  If hwnd = 0
-    ProcedureReturn
-  EndIf
-  library = OpenLibrary(#PB_Any, "dwmapi.dll")
-  If library
-    If CallFunction(library, "DwmSetWindowAttribute", hwnd, 20, @value, SizeOf(value)) <> 0
-      CallFunction(library, "DwmSetWindowAttribute", hwnd, 19, @value, SizeOf(value))
-    EndIf
-    captionColor = gThemeBackColor
-    textColor = gThemeTextColor
-    borderColor = gThemeBorderColor
-    ; Windows 11 honors these as rounded-corner/title/backdrop hints. Older
-    ; builds ignore them, leaving the normal native frame in place.
-    CallFunction(library, "DwmSetWindowAttribute", hwnd, 33, @corner, SizeOf(corner))
-    CallFunction(library, "DwmSetWindowAttribute", hwnd, 35, @borderColor, SizeOf(borderColor))
-    CallFunction(library, "DwmSetWindowAttribute", hwnd, 36, @captionColor, SizeOf(captionColor))
-    CallFunction(library, "DwmSetWindowAttribute", hwnd, 37, @textColor, SizeOf(textColor))
-    CallFunction(library, "DwmSetWindowAttribute", hwnd, 38, @backdrop, SizeOf(backdrop))
-    CloseLibrary(library)
-  EndIf
-EndProcedure
-
-Procedure ApplyThemeFieldGadget(gadget.i, dark.i)
-  If IsGadget(gadget) = #False
-    ProcedureReturn
-  EndIf
-  If dark
-    SetGadgetColor(gadget, #PB_Gadget_BackColor, gThemeFieldBackColor)
-    SetGadgetColor(gadget, #PB_Gadget_FrontColor, gThemeTextColor)
-  Else
-    SetGadgetColor(gadget, #PB_Gadget_BackColor, #PB_Default)
-    SetGadgetColor(gadget, #PB_Gadget_FrontColor, #PB_Default)
-  EndIf
-EndProcedure
-
-Procedure SetMainWindowRedrawEnabled(enabled.i)
-  Protected redraw.i = Bool(enabled)
-  If IsWindow(#WindowMain) = #False
-    ProcedureReturn
-  EndIf
-  ForEach gUiLayout()
-    If IsWindow_(gUiLayout()\Hwnd)
-      SendMessage_(gUiLayout()\Hwnd, #WM_SETREDRAW, redraw, 0)
-    EndIf
-  Next
-  ForEach gThemePageContainers()
-    If IsGadget(gThemePageContainers())
-      SendMessage_(GadgetID(gThemePageContainers()), #WM_SETREDRAW, redraw, 0)
-    EndIf
-  Next
-  If IsGadget(#GadgetPanel)
-    SendMessage_(GadgetID(#GadgetPanel), #WM_SETREDRAW, redraw, 0)
-  EndIf
-  SendMessage_(WindowID(#WindowMain), #WM_SETREDRAW, redraw, 0)
-EndProcedure
-
-Procedure SubclassThemePage(hwnd.i)
-  Protected key$ = Str(hwnd)
-  Protected oldProc.i
-  If hwnd = 0
-    ProcedureReturn
-  EndIf
-  If FindMapElement(gThemePageOldProc(), key$)
-    ProcedureReturn
-  EndIf
-  oldProc = SetWindowLongPtr_(hwnd, #GWL_WNDPROC, @ThemePageCallback())
-  If oldProc
-    gThemePageOldProc(key$) = oldProc
-  EndIf
-EndProcedure
-
-Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
-  Protected rc.RECT
-  Protected key$ = Str(hwnd)
-  Protected oldProc.i
-  Select message
-    Case #WM_ERASEBKGND
-      If gThemeDarkActive And gThemeBackBrush
-        GetClientRect_(hwnd, @rc)
-        FillRect_(wParam, @rc, gThemeBackBrush)
-        ProcedureReturn 1
-      EndIf
-
-    Case #WM_CTLCOLOREDIT, #WM_CTLCOLORLISTBOX
-      If gThemeDarkActive And gThemeFieldBackBrush
-        SetTextColor_(wParam, gThemeTextColor)
-        SetBkColor_(wParam, gThemeFieldBackColor)
-        ProcedureReturn gThemeFieldBackBrush
-      EndIf
-
-    Case #WM_CTLCOLORSTATIC, #WM_CTLCOLORBTN
-      If gThemeDarkActive And gThemeBackBrush
-        SetTextColor_(wParam, gThemeTextColor)
-        SetBkColor_(wParam, gThemeBackColor)
-        ProcedureReturn gThemeBackBrush
-      EndIf
-  EndSelect
-  If FindMapElement(gThemePageOldProc(), key$)
-    oldProc = gThemePageOldProc()
-    ProcedureReturn CallWindowProc_(oldProc, hwnd, message, wParam, lParam)
-  EndIf
-  ProcedureReturn DefWindowProc_(hwnd, message, wParam, lParam)
-EndProcedure
-
-Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
-  Protected dark.i = ThemeUsesDarkMode()
-  Protected gadget.i
-  Protected themeLibrary.i
-  Protected darkTheme$ = "DarkMode_Explorer"
-  Protected emptyTheme$ = ""
-  If gThemeBackBrush
-    DeleteObject_(gThemeBackBrush)
-    gThemeBackBrush = 0
-  EndIf
-  If gThemeFieldBackBrush
-    DeleteObject_(gThemeFieldBackBrush)
-    gThemeFieldBackBrush = 0
-  EndIf
-
-  gThemeDarkActive = dark
-  If dark
-    gThemeBackColor = RGB(32, 32, 32)
-    gThemeFieldBackColor = RGB(43, 43, 43)
-    gThemeTextColor = RGB(245, 245, 245)
-    gThemeSubtleTextColor = RGB(200, 200, 200)
-    gThemeBorderColor = RGB(74, 74, 74)
-    gThemeAccentColor = RGB(96, 205, 255)
-    gThemeTabSelectedColor = RGB(45, 45, 45)
-    gThemeTabRestColor = RGB(35, 35, 35)
-    gThemeBackBrush = CreateSolidBrush_(gThemeBackColor)
-    gThemeFieldBackBrush = CreateSolidBrush_(gThemeFieldBackColor)
-  Else
-    gThemeBackColor = RGB(243, 243, 243)
-    gThemeFieldBackColor = RGB(255, 255, 255)
-    gThemeTextColor = RGB(32, 32, 32)
-    gThemeSubtleTextColor = RGB(90, 90, 90)
-    gThemeBorderColor = RGB(210, 210, 210)
-    gThemeAccentColor = RGB(0, 95, 184)
-    gThemeTabSelectedColor = RGB(255, 255, 255)
-    gThemeTabRestColor = RGB(245, 245, 245)
-  EndIf
-
-  If IsWindow(#WindowMain)
-    SetWindowColor(#WindowMain, gThemeBackColor)
-    ApplyWindowTitleTheme(WindowID(#WindowMain), dark)
-  EndIf
-  SetDarkPanelChromeVisible(dark)
-  If IsGadget(#GadgetPanel)
-    SetPanelOwnerDraw(dark)
-    SubclassThemePage(GadgetID(#GadgetPanel))
-  EndIf
-  ForEach gThemePageContainers()
-    If IsGadget(gThemePageContainers())
-      SubclassThemePage(GadgetID(gThemePageContainers()))
-    EndIf
-  Next
-
-  themeLibrary = OpenLibrary(#PB_Any, "uxtheme.dll")
-  ForEach gUiLayout()
-    If IsWindow_(gUiLayout()\Hwnd)
-      If IsGadget(#GadgetPanel) And gUiLayout()\Parent = GadgetID(#GadgetPanel) And gUiLayout()\Gadget = 0
-        SubclassThemePage(gUiLayout()\Hwnd)
-      EndIf
-      gadget = gUiLayout()\Gadget
-      If themeLibrary
-        If dark
-          If gadget = #GadgetPanel Or (IsGadget(gadget) And GadgetType(gadget) = #PB_GadgetType_Frame)
-            CallFunction(themeLibrary, "SetWindowTheme", gUiLayout()\Hwnd, @emptyTheme$, @emptyTheme$)
-          Else
-            CallFunction(themeLibrary, "SetWindowTheme", gUiLayout()\Hwnd, @darkTheme$, 0)
-          EndIf
-        Else
-          CallFunction(themeLibrary, "SetWindowTheme", gUiLayout()\Hwnd, 0, 0)
-        EndIf
-      EndIf
-      If IsGadget(gadget)
-        If dark
-          SetGadgetColor(gadget, #PB_Gadget_FrontColor, gThemeTextColor)
-          SetGadgetColor(gadget, #PB_Gadget_BackColor, gThemeBackColor)
-        Else
-          SetGadgetColor(gadget, #PB_Gadget_FrontColor, #PB_Default)
-          SetGadgetColor(gadget, #PB_Gadget_BackColor, #PB_Default)
-        EndIf
-      EndIf
-    EndIf
-  Next
-  If themeLibrary
-    CloseLibrary(themeLibrary)
-  EndIf
-
-  ForEach gThemePageContainers()
-    If IsGadget(gThemePageContainers())
-      If dark
-        SetGadgetColor(gThemePageContainers(), #PB_Gadget_BackColor, gThemeBackColor)
-        SetGadgetColor(gThemePageContainers(), #PB_Gadget_FrontColor, gThemeTextColor)
-      Else
-        SetGadgetColor(gThemePageContainers(), #PB_Gadget_BackColor, #PB_Default)
-        SetGadgetColor(gThemePageContainers(), #PB_Gadget_FrontColor, #PB_Default)
-      EndIf
-    EndIf
-  Next
-  ApplyThemeFieldGadget(#GadgetThemeMode, dark)
-  ApplyThemeFieldGadget(#GadgetPlanList, dark)
-  ApplyThemeFieldGadget(#GadgetPlanSummary, dark)
-  ApplyThemeFieldGadget(#GadgetPlanAcEpp, dark)
-  ApplyThemeFieldGadget(#GadgetPlanDcEpp, dark)
-  ApplyThemeFieldGadget(#GadgetPlanAcBoost, dark)
-  ApplyThemeFieldGadget(#GadgetPlanDcBoost, dark)
-  ApplyThemeFieldGadget(#GadgetPlanAcState, dark)
-  ApplyThemeFieldGadget(#GadgetPlanDcState, dark)
-  ApplyThemeFieldGadget(#GadgetPlanAcFreq, dark)
-  ApplyThemeFieldGadget(#GadgetPlanDcFreq, dark)
-  ApplyThemeFieldGadget(#GadgetPlanAcCooling, dark)
-  ApplyThemeFieldGadget(#GadgetPlanDcCooling, dark)
-  ApplyThemeFieldGadget(#GadgetEnergySaverMode, dark)
-  ApplyThemeFieldGadget(#GadgetEnergySaverThreshold, dark)
-  ApplyThemeFieldGadget(#GadgetEnergySaverBrightness, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLowWarningPercent, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryReservePercent, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLowAction, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryCriticalPercent, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryCriticalAction, dark)
-  ApplyThemeFieldGadget(#GadgetPowerPilotAverageMinutes, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryGraphHours, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLogMinutes, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryRefreshSeconds, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryMinPercent, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryMaxPercent, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLimiterMaxPercent, dark)
-  ApplyThemeFieldGadget(#GadgetBatterySmoothingMinutes, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryStartupDrain, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLogPreview, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLoadMinutes, dark)
-
-  If redraw And IsWindow(#WindowMain)
-    If IsGadget(#GadgetPanel)
-      RedrawWindow_(GadgetID(#GadgetPanel), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN)
-    EndIf
-    ForEach gThemePageContainers()
-      If IsGadget(gThemePageContainers())
-        RedrawWindow_(GadgetID(gThemePageContainers()), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN)
-      EndIf
-    Next
-    ForEach gUiLayout()
-      If IsGadget(#GadgetPanel) And gUiLayout()\Parent = GadgetID(#GadgetPanel) And gUiLayout()\Gadget = 0
-        RedrawWindow_(gUiLayout()\Hwnd, 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN)
-      EndIf
-    Next
-    If drawCustomSurfaces
-      DrawThemeSurfaces(#True)
-    EndIf
-    InvalidateRect_(WindowID(#WindowMain), 0, #True)
-    RedrawWindow_(WindowID(#WindowMain), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN | #RDW_UPDATENOW)
-  ElseIf drawCustomSurfaces
-    DrawThemeSurfaces(#True)
-  EndIf
-EndProcedure
-
-Procedure RedrawNativeThemeChildren()
-  If IsWindow(#WindowMain) = #False
-    ProcedureReturn
-  EndIf
-  If IsGadget(#GadgetPanel)
-    RedrawWindow_(GadgetID(#GadgetPanel), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN | #RDW_UPDATENOW)
-  EndIf
-  ForEach gThemePageContainers()
-    If IsGadget(gThemePageContainers())
-      RedrawWindow_(GadgetID(gThemePageContainers()), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN | #RDW_UPDATENOW)
-    EndIf
-  Next
-  ForEach gUiLayout()
-    If IsWindow_(gUiLayout()\Hwnd)
-      RedrawWindow_(gUiLayout()\Hwnd, 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN | #RDW_UPDATENOW)
-    EndIf
-  Next
-EndProcedure
-
-Procedure ApplyAppThemeVisibleRefresh()
-  Protected hwnd.i
-  Protected locked.i
-  If IsWindow(#WindowMain) = #False
-    ApplyAppTheme(#True)
-    ProcedureReturn
-  EndIf
-  hwnd = WindowID(#WindowMain)
-  If IsWindowVisible_(hwnd)
-    locked = LockWindowUpdate_(hwnd)
-  EndIf
-  ApplyAppTheme(#True, #False)
-  If locked
-    LockWindowUpdate_(0)
-  EndIf
-  RedrawNativeThemeChildren()
-  DrawThemeSurfaces(#True)
-  InvalidateRect_(hwnd, 0, #True)
-  RedrawWindow_(hwnd, 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN | #RDW_UPDATENOW)
-EndProcedure
-
-Procedure ApplyMainWindowLayoutScale()
-  Protected rc.RECT
-  Protected width.i
-  Protected height.i
-  Protected shellScaleX.d
-  Protected shellScaleY.d
-  Protected contentScaleX.d
-  Protected contentScaleY.d
-  Protected gadgetScaleX.d
-  Protected gadgetScaleY.d
-  Protected fontScale.d
-  Protected fontSize.i
-  If IsWindow(#WindowMain) = #False Or ListSize(gUiLayout()) = 0
-    ProcedureReturn
-  EndIf
-  If IsIconic_(WindowID(#WindowMain))
-    ProcedureReturn
-  EndIf
-  If GetClientRect_(WindowID(#WindowMain), @rc)
-    width = rc\right - rc\left
-    height = rc\bottom - rc\top
-  Else
-    width = DesktopScaledX(WindowWidth(#WindowMain))
-    height = DesktopScaledY(WindowHeight(#WindowMain))
-  EndIf
-  If width <= 0 Or height <= 0
-    ProcedureReturn
-  EndIf
-  If gUiBaseClientWidth <= 0 : gUiBaseClientWidth = DesktopScaledX(#MainWindowBaseWidth) : EndIf
-  If gUiBaseClientHeight <= 0 : gUiBaseClientHeight = DesktopScaledY(#MainWindowBaseHeight) : EndIf
-  shellScaleX = width / gUiBaseClientWidth
-  shellScaleY = height / gUiBaseClientHeight
-  If shellScaleX < #MainWindowMinScale : shellScaleX = #MainWindowMinScale : EndIf
-  If shellScaleY < #MainWindowMinScale : shellScaleY = #MainWindowMinScale : EndIf
-  contentScaleX = shellScaleX
-  contentScaleY = shellScaleY
-  fontScale = contentScaleX
-  If contentScaleY < fontScale : fontScale = contentScaleY : EndIf
-  gUiScale = fontScale
-  fontSize = ClampInt(Round(#UiFontBaseSize * fontScale, #PB_Round_Nearest), #UiFontMinSize, #UiFontMaxSize)
-  EnsureUiFonts(fontSize)
-  ForEach gUiLayout()
-    If IsWindow_(gUiLayout()\Hwnd)
-      gadgetScaleX = contentScaleX
-      gadgetScaleY = contentScaleY
-      If gUiLayout()\Parent = WindowID(#WindowMain)
-        gadgetScaleX = shellScaleX
-        gadgetScaleY = shellScaleY
-      EndIf
-      SetWindowPos_(gUiLayout()\Hwnd, 0, UiScaledCoord(gUiLayout()\X, gadgetScaleX), UiScaledCoord(gUiLayout()\Y, gadgetScaleY), UiScaledCoord(gUiLayout()\Width, gadgetScaleX), UiScaledCoord(gUiLayout()\Height, gadgetScaleY), #SWP_NOZORDER | #SWP_NOACTIVATE)
-    EndIf
-  Next
-  ApplyUiFontsToLayout()
-  SetDarkPanelChromeVisible(gThemeDarkActive)
-  DrawThemeFrames()
-  SendThemeFramesToBack()
-  DrawDarkTabBar()
-  DrawDarkPanelBorderLines()
-  ApplyPlanListColumnWidths()
-  If IsGadget(#GadgetBatteryGraph)
-    DrawBatteryGraph()
-  EndIf
-EndProcedure
-
-; Minimal x64 CPUID wrapper. RBX is preserved because it is nonvolatile on
-; Windows x64 and PureBasic expects it to survive inline assembly blocks.
 Procedure Cpuid(leaf.i, subleaf.i, *regs.CpuidRegs)
   Protected eax.q
   Protected ebx.q
@@ -9308,10 +6582,51 @@ Procedure RefreshPlanEditor()
   SetGadgetState(#GadgetPlanDcCooling, gPlans(gSelectedPlan)\DcCooling)
 EndProcedure
 
+Procedure.i CurrentPlanListSelectionIndex()
+  Protected activeGuid$ = GetActiveSchemeGuid()
+  Protected activeName$
+  Protected activeIndex.i
+  Protected targetPlan$
+  Protected targetIndex.i
+  Protected fallbackIndex.i
+
+  If activeGuid$ <> ""
+    activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
+    activeIndex = PlanIndexByName(activeName$)
+    If activeIndex >= 0
+      ProcedureReturn activeIndex
+    EndIf
+  EndIf
+
+  If gSettings\UsePowerPilotPlans = #False
+    ProcedureReturn -1
+  EndIf
+
+  targetPlan$ = TargetPlanForPowerModeGuid(GetWindowsPowerModeGuid())
+  If targetPlan$ = ""
+    targetPlan$ = TargetPlanForWindowsPlan(activeName$)
+  EndIf
+  targetIndex = PlanIndexByName(targetPlan$)
+  If targetIndex >= 0
+    ProcedureReturn targetIndex
+  EndIf
+
+  If gSelectedPlan >= 0 And gSelectedPlan <= 2
+    ProcedureReturn gSelectedPlan
+  EndIf
+  fallbackIndex = PlanIndexByName(gSettings\LastPlan)
+  If fallbackIndex >= 0
+    ProcedureReturn fallbackIndex
+  EndIf
+  ProcedureReturn 1
+EndProcedure
+
 ; Refresh the fixed-plan list and whether each plan exists in Windows.
 Procedure RefreshPlanList(force.i = #False)
   Protected i.i
   Protected installed$
+  Protected oldSelectedPlan.i = gSelectedPlan
+  Protected selectedPlan.i
   If force Or gSchemeCacheValid = #False
     RefreshSchemeCache()
   EndIf
@@ -9323,11 +6638,16 @@ Procedure RefreshPlanList(force.i = #False)
     EndIf
     AddGadgetItem(#GadgetPlanList, -1, gPlans(i)\Name + Chr(10) + installed$ + Chr(10) + gPlans(i)\Description)
   Next
-  If gSelectedPlan < 0 Or gSelectedPlan > 2
-    gSelectedPlan = PlanIndexByName(gSettings\LastPlan)
-    If gSelectedPlan < 0 : gSelectedPlan = 1 : EndIf
+  selectedPlan = CurrentPlanListSelectionIndex()
+  If selectedPlan >= 0 And selectedPlan <= 2
+    gSelectedPlan = selectedPlan
+    SetGadgetState(#GadgetPlanList, gSelectedPlan)
+    If gSelectedPlan <> oldSelectedPlan
+      RefreshPlanEditor()
+    EndIf
+  Else
+    SetGadgetState(#GadgetPlanList, -1)
   EndIf
-  SetGadgetState(#GadgetPlanList, gSelectedPlan)
 EndProcedure
 
 Procedure RefreshBatterySaverSummary()
@@ -9339,11 +6659,28 @@ Procedure RefreshBatterySaverSummary()
   If normalName$ = ""
     normalName$ = "Windows Balanced"
   EndIf
-  text$ = "Energy Saver: " + EnergySaverModeName(gSettings\EnergySaverMode)
-  text$ + ", " + Str(ClampInt(gSettings\EnergySaverThreshold, 0, 100)) + "%; " + EnergySaverBrightnessText() + "." + #CRLF$
-  text$ + "Guard: low " + Str(ClampInt(gSettings\BatteryLowWarningPercent, gSettings\BatteryCriticalPercent + 1, 100)) + "% -> " + BatteryActionName(gSettings\BatteryLowAction)
-  text$ + "; reserve " + Str(ClampInt(gSettings\BatteryReservePercent, gSettings\BatteryCriticalPercent, 100)) + "% warning only." + #CRLF$
-  text$ + "Critical " + Str(ClampInt(gSettings\BatteryCriticalPercent, 1, 99)) + "% -> " + BatteryActionName(gSettings\BatteryCriticalAction) + ". "
+  If gSettings\UsePowerPilotPlans = #False
+    text$ = "Use PowerPilot plans is off. Managed-plan Energy Saver and Low Battery Guard settings are saved for later, but standard Windows plans stay active."
+    SetGadgetTextIfChanged(#GadgetBatterySaverSummary, text$)
+    ProcedureReturn
+  EndIf
+  If gSettings\EnergySaverMode = #EnergySaverFollowWindows
+    text$ = "Energy Saver: Follow Windows; policy copied from " + normalName$ + "." + #CRLF$
+  Else
+    text$ = "Energy Saver: " + EnergySaverModeName(gSettings\EnergySaverMode)
+    text$ + ", " + Str(ClampInt(gSettings\EnergySaverThreshold, 0, 100)) + "%; " + EnergySaverBrightnessText() + "." + #CRLF$
+  EndIf
+  If gSettings\BatteryFollowWindowsLevels
+    text$ + "Guard: levels follow Windows; low -> " + BatteryActionName(gSettings\BatteryLowAction) + "; reserve warning only." + #CRLF$
+  Else
+    text$ + "Guard: low " + Str(ClampInt(gSettings\BatteryLowWarningPercent, gSettings\BatteryCriticalPercent + 1, 100)) + "% -> " + BatteryActionName(gSettings\BatteryLowAction)
+    text$ + "; reserve " + Str(ClampInt(gSettings\BatteryReservePercent, gSettings\BatteryCriticalPercent, 100)) + "% warning only." + #CRLF$
+  EndIf
+  If gSettings\BatteryFollowWindowsLevels
+    text$ + "Critical -> " + BatteryActionName(gSettings\BatteryCriticalAction) + ". "
+  Else
+    text$ + "Critical " + Str(ClampInt(gSettings\BatteryCriticalPercent, 1, 99)) + "% -> " + BatteryActionName(gSettings\BatteryCriticalAction) + ". "
+  EndIf
   If gSettings\RestoreNormalPlanOnExit
     text$ + "Exit restores " + normalName$ + "."
   Else
@@ -9380,6 +6717,12 @@ Procedure SavePlanEditor()
   RefreshPlanList(#True)
 EndProcedure
 
+Procedure SetDependentGadgetDisabled(gadget.i, disabled.i)
+  If IsGadget(gadget)
+    DisableGadget(gadget, Bool(disabled))
+  EndIf
+EndProcedure
+
 ; Restore one fixed plan to the current defaults and apply it if installed.
 Procedure ResetSelectedPlan()
   Protected name$ = gPlans(gSelectedPlan)\Name
@@ -9399,16 +6742,34 @@ Procedure ResetSelectedPlan()
 EndProcedure
 
 Procedure UpdateDependentSettingControls()
+  Protected usePowerPilotPlans.i = gSettings\UsePowerPilotPlans
   Protected energySaverMode.i = gSettings\EnergySaverMode
   Protected energySaverBrightnessEnabled.i = gSettings\EnergySaverBrightnessEnabled
+  Protected batteryFollowWindowsLevels.i = gSettings\BatteryFollowWindowsLevels
   Protected batteryLogEnabled.i = gSettings\BatteryLogEnabled
   Protected batteryLimiterEnabled.i = gSettings\BatteryLimiterEnabled
+  Protected planSettingsDisabled.i
+  Protected energySaverDisabled.i
+  Protected energyThresholdDisabled.i
+  Protected energyBrightnessCheckDisabled.i
+  Protected energyBrightnessDisabled.i
+  Protected lowBatteryGuardDisabled.i
+  Protected batteryLevelsDisabled.i
+  Protected batteryLogIntervalDisabled.i
+  Protected batteryLimiterTargetDisabled.i
+  Protected batteryCompareActive.i
 
+  If IsGadget(#GadgetUsePowerPilotPlans)
+    usePowerPilotPlans = GetGadgetState(#GadgetUsePowerPilotPlans)
+  EndIf
   If IsGadget(#GadgetEnergySaverMode)
     energySaverMode = GetGadgetState(#GadgetEnergySaverMode)
   EndIf
   If IsGadget(#GadgetEnergySaverBrightnessEnabled)
     energySaverBrightnessEnabled = GetGadgetState(#GadgetEnergySaverBrightnessEnabled)
+  EndIf
+  If IsGadget(#GadgetBatteryFollowWindowsLevels)
+    batteryFollowWindowsLevels = GetGadgetState(#GadgetBatteryFollowWindowsLevels)
   EndIf
   If IsGadget(#GadgetBatteryLogEnabled)
     batteryLogEnabled = GetGadgetState(#GadgetBatteryLogEnabled)
@@ -9417,10 +6778,344 @@ Procedure UpdateDependentSettingControls()
     batteryLimiterEnabled = GetGadgetState(#GadgetBatteryLimiterEnabled)
   EndIf
 
-  If IsGadget(#GadgetEnergySaverThreshold) : DisableGadget(#GadgetEnergySaverThreshold, Bool(energySaverMode = #EnergySaverPowerPilotControlled)) : EndIf
-  If IsGadget(#GadgetEnergySaverBrightness) : DisableGadget(#GadgetEnergySaverBrightness, Bool(energySaverBrightnessEnabled = #False)) : EndIf
-  If IsGadget(#GadgetBatteryLogMinutes) : DisableGadget(#GadgetBatteryLogMinutes, Bool(batteryLogEnabled = #False)) : EndIf
-  If IsGadget(#GadgetBatteryLimiterMaxPercent) : DisableGadget(#GadgetBatteryLimiterMaxPercent, Bool(batteryLimiterEnabled = #False)) : EndIf
+  planSettingsDisabled = Bool(usePowerPilotPlans = #False Or gPlanFollowBusy)
+  energySaverDisabled = planSettingsDisabled
+  energyThresholdDisabled = Bool(energySaverDisabled Or energySaverMode <> #EnergySaverAutomaticThreshold)
+  energyBrightnessCheckDisabled = Bool(energySaverDisabled Or energySaverMode = #EnergySaverFollowWindows)
+  energyBrightnessDisabled = Bool(energyBrightnessCheckDisabled Or energySaverBrightnessEnabled = #False)
+  lowBatteryGuardDisabled = planSettingsDisabled
+  batteryLevelsDisabled = Bool(lowBatteryGuardDisabled Or batteryFollowWindowsLevels)
+  batteryLogIntervalDisabled = Bool(batteryLogEnabled = #False)
+  batteryLimiterTargetDisabled = Bool(batteryLimiterEnabled = #False)
+  batteryCompareActive = Bool(gBatteryTestWorkflow$ = "Plan comparison" And gBatteryCompareStage <> #BatteryCompareInactive And gBatteryCompareStage <> #BatteryCompareComplete)
+
+  If IsGadget(#GadgetUsePowerPilotPlans)
+    DisableGadget(#GadgetUsePowerPilotPlans, Bool(gPlanFollowBusy Or batteryCompareActive))
+  EndIf
+
+  SetDependentGadgetDisabled(gFrameManagedPlans, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanListHeaderPlan, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanListHeaderInstalled, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanListHeaderPurpose, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanList, planSettingsDisabled)
+  SetDependentGadgetDisabled(gFramePlanSettings, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelNote, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanSummary, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanHeaderAc, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanHeaderDc, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelEnergy, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcEpp, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcEpp, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelBoost, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcBoost, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcBoost, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelMaxCpu, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcState, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcState, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelFreq, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcFreq, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcFreq, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelCooling, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanHeaderCoolingAc, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanHeaderCoolingDc, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcCooling, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcCooling, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanSave, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanReset, planSettingsDisabled)
+
+  SetDependentGadgetDisabled(gFrameEnergySaver, energySaverDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverSectionLabel, energySaverDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverModeLabel, energySaverDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverMode, energySaverDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverThresholdLabel, energyThresholdDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverThreshold, energyThresholdDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverThresholdPercent, energyThresholdDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverBrightnessEnabled, energyBrightnessCheckDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverBrightness, energyBrightnessDisabled)
+  SetDependentGadgetDisabled(#GadgetEnergySaverBrightnessPercent, energyBrightnessDisabled)
+
+  SetDependentGadgetDisabled(gFrameLowBatteryGuard, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryGuardSectionLabel, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryFollowWindowsLevels, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLowWarningLabel, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLowWarningPercent, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLowWarningPercentLabel, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryCriticalLabel, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryCriticalPercent, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryCriticalPercentLabel, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryReserveLabel, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryReservePercent, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryReservePercentLabel, batteryLevelsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLowActionLabel, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLowAction, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryCriticalActionLabel, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryCriticalAction, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryReserveActionNote, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryReserveHelper, lowBatteryGuardDisabled)
+  SetDependentGadgetDisabled(#GadgetBatterySaverSummary, lowBatteryGuardDisabled)
+
+  SetDependentGadgetDisabled(#GadgetRestoreNormalPlanOnExit, planSettingsDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLogEveryLabel, batteryLogIntervalDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLogMinutes, batteryLogIntervalDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLogEveryUnit, batteryLogIntervalDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLimiterMaxPercent, batteryLimiterTargetDisabled)
+  SetDependentGadgetDisabled(#GadgetBatteryLimiterPercentLabel, batteryLimiterTargetDisabled)
+
+  DrawThemeFrames()
+EndProcedure
+
+Procedure LayoutCheckboxSpinner(checkboxGadget.i, spinnerGadget.i)
+  Protected checkboxX.i
+  Protected checkboxY.i
+  Protected checkboxH.i
+  Protected spinnerDiameter.i
+  Protected minDiameter.i
+  Protected spinnerX.i
+  Protected spinnerY.i
+  If IsGadget(checkboxGadget) = #False Or IsGadget(spinnerGadget) = #False
+    ProcedureReturn
+  EndIf
+  checkboxX = GadgetX(checkboxGadget)
+  checkboxY = GadgetY(checkboxGadget)
+  checkboxH = GadgetHeight(checkboxGadget)
+  If checkboxH <= 0
+    checkboxH = UiScaledCoord(22, gUiScale)
+  EndIf
+  spinnerDiameter = UiScaledCoord(11, gUiScale)
+  minDiameter = UiScaledCoord(7, gUiScale)
+  If minDiameter < 6
+    minDiameter = 6
+  EndIf
+  If spinnerDiameter < minDiameter
+    spinnerDiameter = minDiameter
+  EndIf
+  If spinnerDiameter > checkboxH
+    spinnerDiameter = checkboxH
+  EndIf
+  ; Center the half-size spinner on the native checkbox glyph. The previous
+  ; full-height slot math placed the spinner's left edge on that visual center.
+  spinnerX = checkboxX + ((checkboxH - spinnerDiameter) / 2) - (spinnerDiameter / 2)
+  If spinnerX < checkboxX
+    spinnerX = checkboxX
+  EndIf
+  spinnerY = checkboxY + ((checkboxH - spinnerDiameter) / 2)
+  ResizeGadget(spinnerGadget, spinnerX, spinnerY, spinnerDiameter, spinnerDiameter)
+EndProcedure
+
+Procedure DrawSpinnerCanvas(spinnerGadget.i, spinnerIndex.i, backgroundColor.i = -1)
+  Protected width.i
+  Protected height.i
+  Protected centerX.i
+  Protected centerY.i
+  Protected minDim.i
+  Protected radius.i
+  Protected dotRadius.i
+  Protected i.i
+  Protected phase.i
+  Protected x.i
+  Protected y.i
+  Protected inset.i
+  Protected bg.i
+  Protected accent.i = gThemeAccentColor
+  Protected factor.d
+  Protected angle.d
+  Protected color.i
+  If IsGadget(spinnerGadget) = #False
+    ProcedureReturn
+  EndIf
+  If backgroundColor >= 0
+    bg = backgroundColor
+  Else
+    bg = gThemeBackColor
+  EndIf
+  If StartDrawing(CanvasOutput(spinnerGadget))
+    width = OutputWidth()
+    height = OutputHeight()
+    minDim = width
+    If height < minDim : minDim = height : EndIf
+    centerX = width / 2
+    centerY = height / 2
+    inset = UiScaledCoord(5, gUiScale)
+    If inset < 4 : inset = 4 : EndIf
+    If inset > (minDim / 3) : inset = minDim / 3 : EndIf
+    radius = (minDim / 2) - inset
+    If radius < 2 : radius = 2 : EndIf
+    dotRadius = minDim / 12
+    If dotRadius < 1 : dotRadius = 1 : EndIf
+    Box(0, 0, width, height, bg)
+    DrawingMode(#PB_2DDrawing_Default)
+    For i = 0 To 7
+      phase = (i - (spinnerIndex % 8) + 8) % 8
+      factor = 1.0 - (phase * 0.09)
+      If factor < 0.28 : factor = 0.28 : EndIf
+      color = RGB(Red(bg) + ((Red(accent) - Red(bg)) * factor), Green(bg) + ((Green(accent) - Green(bg)) * factor), Blue(bg) + ((Blue(accent) - Blue(bg)) * factor))
+      angle = (i * 2.0 * #PI / 8.0) - (#PI / 2.0)
+      x = centerX + (Cos(angle) * radius)
+      y = centerY + (Sin(angle) * radius)
+      Circle(x, y, dotRadius, color)
+    Next
+    StopDrawing()
+  EndIf
+EndProcedure
+
+Procedure LayoutProcessHandlingSpinner()
+  Protected spinnerDiameter.i
+  Protected spinnerX.i
+  Protected spinnerY.i
+  If IsGadget(#GadgetProcessHandlingSpinner) = #False Or IsGadget(#GadgetProcessHandlingList) = #False
+    ProcedureReturn
+  EndIf
+  spinnerDiameter = UiScaleInt(28)
+  If spinnerDiameter < 20
+    spinnerDiameter = 20
+  EndIf
+  spinnerX = GadgetX(#GadgetProcessHandlingList) + ((GadgetWidth(#GadgetProcessHandlingList) - spinnerDiameter) / 2)
+  spinnerY = GadgetY(#GadgetProcessHandlingList) + ((GadgetHeight(#GadgetProcessHandlingList) - spinnerDiameter) / 2)
+  ResizeGadget(#GadgetProcessHandlingSpinner, spinnerX, spinnerY, spinnerDiameter, spinnerDiameter)
+EndProcedure
+
+Procedure ProcessHandlingSpinnerPulse()
+  If gProcessHandlingScanning = #False Or IsGadget(#GadgetProcessHandlingSpinner) = #False
+    ProcedureReturn
+  EndIf
+  gProcessHandlingSpinnerIndex + 1
+  LayoutProcessHandlingSpinner()
+  DrawSpinnerCanvas(#GadgetProcessHandlingSpinner, gProcessHandlingSpinnerIndex, gThemeFieldBackColor)
+  RedrawWindow_(GadgetID(#GadgetProcessHandlingSpinner), 0, 0, #RDW_INVALIDATE | #RDW_UPDATENOW)
+EndProcedure
+
+Procedure SetProcessHandlingSpinner(active.i)
+  If IsGadget(#GadgetProcessHandlingSpinner) = #False
+    ProcedureReturn
+  EndIf
+  If active
+    gProcessHandlingSpinnerIndex = -1
+    LayoutProcessHandlingSpinner()
+    HideGadget(#GadgetProcessHandlingSpinner, #False)
+    ProcessHandlingSpinnerPulse()
+    If IsWindow(#WindowProcessHandling)
+      RemoveWindowTimer(#WindowProcessHandling, #TimerProcessScanSpinner)
+      AddWindowTimer(#WindowProcessHandling, #TimerProcessScanSpinner, #ProcessHandlingSpinnerMs)
+    EndIf
+  Else
+    If IsWindow(#WindowProcessHandling)
+      RemoveWindowTimer(#WindowProcessHandling, #TimerProcessScanSpinner)
+    EndIf
+    HideGadget(#GadgetProcessHandlingSpinner, #True)
+  EndIf
+EndProcedure
+
+Procedure LayoutPlanFollowSpinner()
+  LayoutCheckboxSpinner(#GadgetUsePowerPilotPlans, #GadgetPlanFollowBusy)
+EndProcedure
+
+Procedure DrawPlanFollowSpinner()
+  LayoutPlanFollowSpinner()
+  DrawSpinnerCanvas(#GadgetPlanFollowBusy, gPlanFollowSpinnerIndex)
+EndProcedure
+
+Procedure PlanFollowBusyPulse(text$ = "")
+  If gPlanFollowBusy = #False Or IsGadget(#GadgetPlanFollowBusy) = #False
+    ProcedureReturn
+  EndIf
+  gPlanFollowSpinnerIndex + 1
+  DrawPlanFollowSpinner()
+  RedrawWindow_(GadgetID(#GadgetPlanFollowBusy), 0, 0, #RDW_INVALIDATE | #RDW_UPDATENOW)
+EndProcedure
+
+Procedure SetPlanFollowBusy(active.i, text$ = "Working")
+  gPlanFollowBusy = Bool(active)
+  If IsGadget(#GadgetUsePowerPilotPlans)
+    DisableGadget(#GadgetUsePowerPilotPlans, Bool(gPlanFollowBusy Or (gBatteryTestWorkflow$ = "Plan comparison" And gBatteryCompareStage <> #BatteryCompareInactive And gBatteryCompareStage <> #BatteryCompareComplete)))
+  EndIf
+  If gPlanFollowBusy
+    gPlanFollowSpinnerIndex = -1
+    LayoutPlanFollowSpinner()
+    HideGadget(#GadgetPlanFollowBusy, #False)
+    PlanFollowBusyPulse(text$)
+    If IsWindow(#WindowMain)
+      RemoveWindowTimer(#WindowMain, #TimerPlanFollowPoll)
+      AddWindowTimer(#WindowMain, #TimerPlanFollowPoll, #PlanFollowPollMs)
+    EndIf
+  ElseIf IsGadget(#GadgetPlanFollowBusy)
+    If IsWindow(#WindowMain)
+      RemoveWindowTimer(#WindowMain, #TimerPlanFollowPoll)
+    EndIf
+    HideGadget(#GadgetPlanFollowBusy, #True)
+    If IsGadget(#GadgetUsePowerPilotPlans)
+      RedrawWindow_(GadgetID(#GadgetUsePowerPilotPlans), 0, 0, #RDW_INVALIDATE | #RDW_UPDATENOW)
+    EndIf
+  EndIf
+EndProcedure
+
+Procedure DrainPlanFollowWorkerOutput()
+  If gPlanFollowWorker
+    While AvailableProgramOutput(gPlanFollowWorker)
+      ReadProgramString(gPlanFollowWorker)
+    Wend
+  EndIf
+EndProcedure
+
+Procedure FinishPlanFollowWorker(exitCode.i)
+  If gPlanFollowWorker
+    CloseProgram(gPlanFollowWorker)
+    gPlanFollowWorker = 0
+  EndIf
+  SetPlanFollowBusy(#False)
+  If exitCode = 0
+    If gPlanFollowWorkerRequestedUse
+      LogAction("PowerPilot plan follow enabled.")
+    Else
+      LogAction("Following standard Windows plans.")
+    EndIf
+  ElseIf exitCode = -2
+    LogAction("Plan follow update timed out.")
+  Else
+    LogAction("Plan follow update failed.")
+  EndIf
+  If gBatteryCompareRestoreBrightnessAfterPlanWorker
+    RestoreBatteryCompareHeldBrightness()
+    gBatteryCompareRestoreBrightnessAfterPlanWorker = #False
+    gBatteryCompareHeldBrightness = -1
+  EndIf
+  UpdateDependentSettingControls()
+  RefreshPlanList(#True)
+  RefreshDisplay(#True)
+EndProcedure
+
+Procedure.i StartPlanFollowWorker(requestedUsePowerPilotPlans.i)
+  If gPlanFollowWorker
+    ProcedureReturn #False
+  EndIf
+  gPlanFollowWorker = RunProgram(ProgramFilename(), "/apply-plan-follow", GetPathPart(ProgramFilename()), #PB_Program_Open | #PB_Program_Read | #PB_Program_Hide)
+  If gPlanFollowWorker = 0
+    ProcedureReturn #False
+  EndIf
+  gPlanFollowWorkerRequestedUse = Bool(requestedUsePowerPilotPlans)
+  gPlanFollowWorkerStartTick = ElapsedMilliseconds()
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerPlanFollowPoll)
+    AddWindowTimer(#WindowMain, #TimerPlanFollowPoll, #PlanFollowPollMs)
+  EndIf
+  ProcedureReturn #True
+EndProcedure
+
+Procedure PollPlanFollowWorker()
+  Protected exitCode.i
+  If gPlanFollowBusy
+    PlanFollowBusyPulse()
+  EndIf
+  If gPlanFollowWorker = 0
+    ProcedureReturn
+  EndIf
+  DrainPlanFollowWorkerOutput()
+  If ProgramRunning(gPlanFollowWorker) = #False
+    exitCode = ProgramExitCode(gPlanFollowWorker)
+    FinishPlanFollowWorker(exitCode)
+  ElseIf gPlanFollowWorkerStartTick > 0 And ElapsedMilliseconds() - gPlanFollowWorkerStartTick >= #PlanFollowWorkerTimeoutMs
+    KillProgram(gPlanFollowWorker)
+    FinishPlanFollowWorker(-2)
+  EndIf
 EndProcedure
 
 ; Push loaded settings into the tab controls. Most gadgets are created before
@@ -9428,18 +7123,21 @@ EndProcedure
 ; modes reuse settings code without ever opening the window.
 Procedure ApplySettingsToGui()
   SetGadgetState(#GadgetAutoStart, Bool(gSettings\AutoStartWithApp))
+  If IsGadget(#GadgetUsePowerPilotPlans) : SetGadgetState(#GadgetUsePowerPilotPlans, Bool(gSettings\UsePowerPilotPlans)) : EndIf
   SetGadgetState(#GadgetKeepSettings, Bool(gSettings\KeepSettingsOnReinstall))
+  If IsGadget(#GadgetKeepScreenAwake) : SetGadgetState(#GadgetKeepScreenAwake, Bool(gSettings\KeepScreenAwake)) : EndIf
   SetGadgetState(#GadgetThrottleMaintenance, Bool(gSettings\ThrottleMaintenance))
   SetGadgetState(#GadgetDeepIdleSaver, Bool(gSettings\DeepIdleSaver))
   If IsGadget(#GadgetEnergySaverMode) : SetGadgetState(#GadgetEnergySaverMode, ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)) : EndIf
   If IsGadget(#GadgetEnergySaverThreshold) : SetGadgetState(#GadgetEnergySaverThreshold, ClampInt(gSettings\EnergySaverThreshold, 0, 100)) : EndIf
   If IsGadget(#GadgetEnergySaverBrightnessEnabled) : SetGadgetState(#GadgetEnergySaverBrightnessEnabled, Bool(gSettings\EnergySaverBrightnessEnabled)) : EndIf
   If IsGadget(#GadgetEnergySaverBrightness) : SetGadgetState(#GadgetEnergySaverBrightness, ClampInt(gSettings\EnergySaverBrightness, 0, 100)) : EndIf
+  If IsGadget(#GadgetBatteryFollowWindowsLevels) : SetGadgetState(#GadgetBatteryFollowWindowsLevels, Bool(gSettings\BatteryFollowWindowsLevels)) : EndIf
   If IsGadget(#GadgetBatteryLowWarningPercent) : SetGadgetState(#GadgetBatteryLowWarningPercent, ClampInt(gSettings\BatteryLowWarningPercent, gSettings\BatteryCriticalPercent + 1, 100)) : EndIf
   If IsGadget(#GadgetBatteryReservePercent) : SetGadgetState(#GadgetBatteryReservePercent, ClampInt(gSettings\BatteryReservePercent, gSettings\BatteryCriticalPercent, 100)) : EndIf
-  If IsGadget(#GadgetBatteryLowAction) : SetGadgetState(#GadgetBatteryLowAction, ClampInt(gSettings\BatteryLowAction, #BatteryActionDoNothing, #BatteryActionShutdown)) : EndIf
+  If IsGadget(#GadgetBatteryLowAction) : SetGadgetState(#GadgetBatteryLowAction, BatteryActionComboState(gSettings\BatteryLowAction)) : EndIf
   If IsGadget(#GadgetBatteryCriticalPercent) : SetGadgetState(#GadgetBatteryCriticalPercent, ClampInt(gSettings\BatteryCriticalPercent, 1, 99)) : EndIf
-  If IsGadget(#GadgetBatteryCriticalAction) : SetGadgetState(#GadgetBatteryCriticalAction, ClampInt(gSettings\BatteryCriticalAction, #BatteryActionDoNothing, #BatteryActionShutdown)) : EndIf
+  If IsGadget(#GadgetBatteryCriticalAction) : SetGadgetState(#GadgetBatteryCriticalAction, BatteryActionComboState(gSettings\BatteryCriticalAction)) : EndIf
   If IsGadget(#GadgetRestoreNormalPlanOnExit) : SetGadgetState(#GadgetRestoreNormalPlanOnExit, Bool(gSettings\RestoreNormalPlanOnExit)) : EndIf
   SetGadgetState(#GadgetShowToolTips, Bool(gSettings\ShowToolTips))
   If IsGadget(#GadgetBatteryLogEnabled) : SetGadgetState(#GadgetBatteryLogEnabled, Bool(gSettings\BatteryLogEnabled)) : EndIf
@@ -9453,6 +7151,8 @@ Procedure ApplySettingsToGui()
   If IsGadget(#GadgetBatteryStartupDrain) : SetGadgetState(#GadgetBatteryStartupDrain, ClampInt(gSettings\BatteryStartupDrainPctPerHour, 1, 100)) : EndIf
   If IsGadget(#GadgetPowerPilotAverageMinutes) : SetGadgetState(#GadgetPowerPilotAverageMinutes, ClampInt(gSettings\PowerPilotUseAverageMinutes, #PowerPilotUseAverageMinMinutes, #PowerPilotUseAverageMaxMinutes)) : EndIf
   If IsGadget(#GadgetBatteryLoadMinutes) : SetGadgetState(#GadgetBatteryLoadMinutes, ClampInt(gSettings\BatteryCalibrationDrainMinutes, 15, 720)) : EndIf
+  If IsGadget(#GadgetBatteryCompareIdleMinutes) : SetGadgetState(#GadgetBatteryCompareIdleMinutes, ClampInt(gSettings\BatteryCompareIdleMinutes, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes)) : EndIf
+  If IsGadget(#GadgetBatteryCompareMeasureMinutes) : SetGadgetState(#GadgetBatteryCompareMeasureMinutes, ClampInt(gSettings\BatteryCompareMeasureMinutes, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes)) : EndIf
   If IsGadget(#GadgetBatteryGraphHours) : SetGadgetState(#GadgetBatteryGraphHours, BatteryGraphHoursIndex(gSettings\BatteryGraphHours)) : EndIf
   If IsGadget(#GadgetBatteryGraphShowMarkers) : SetGadgetState(#GadgetBatteryGraphShowMarkers, Bool(gSettings\BatteryGraphShowMarkers)) : EndIf
   If IsGadget(gFrameBatteryGraph) : SetThemeFrameTitle(gFrameBatteryGraph, BatteryGraphWindowTitle()) : EndIf
@@ -9509,6 +7209,68 @@ Procedure.i BatteryCalibrationTargetMinutesFromGui(updateGui.i = #True)
   ProcedureReturn minutes
 EndProcedure
 
+Procedure.i BatteryCompareIdleMinutesFromGui(updateGui.i = #True)
+  Protected minutes.i = ClampInt(gSettings\BatteryCompareIdleMinutes, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes)
+  Protected text$
+  If IsGadget(#GadgetBatteryCompareIdleMinutes)
+    text$ = Trim(GetGadgetText(#GadgetBatteryCompareIdleMinutes))
+    If text$ <> ""
+      minutes = Val(text$)
+    Else
+      minutes = GetGadgetState(#GadgetBatteryCompareIdleMinutes)
+    EndIf
+  EndIf
+  minutes = ClampInt(minutes, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes)
+  gSettings\BatteryCompareIdleMinutes = minutes
+  If updateGui And IsGadget(#GadgetBatteryCompareIdleMinutes)
+    SetGadgetState(#GadgetBatteryCompareIdleMinutes, minutes)
+  EndIf
+  ProcedureReturn minutes
+EndProcedure
+
+Procedure.i BatteryCompareMeasureMinutesFromGui(updateGui.i = #True)
+  Protected minutes.i = ClampInt(gSettings\BatteryCompareMeasureMinutes, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes)
+  Protected text$
+  If IsGadget(#GadgetBatteryCompareMeasureMinutes)
+    text$ = Trim(GetGadgetText(#GadgetBatteryCompareMeasureMinutes))
+    If text$ <> ""
+      minutes = Val(text$)
+    Else
+      minutes = GetGadgetState(#GadgetBatteryCompareMeasureMinutes)
+    EndIf
+  EndIf
+  minutes = ClampInt(minutes, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes)
+  gSettings\BatteryCompareMeasureMinutes = minutes
+  If updateGui And IsGadget(#GadgetBatteryCompareMeasureMinutes)
+    SetGadgetState(#GadgetBatteryCompareMeasureMinutes, minutes)
+  EndIf
+  ProcedureReturn minutes
+EndProcedure
+
+Procedure.i BatteryCompareIdleSeconds()
+  ProcedureReturn BatteryCompareIdleMinutesFromGui(#False) * 60
+EndProcedure
+
+Procedure.i BatteryCompareMeasureSeconds()
+  ProcedureReturn BatteryCompareMeasureMinutesFromGui(#False) * 60
+EndProcedure
+
+Procedure.i BatteryCompareTotalMinutes()
+  ProcedureReturn (BatteryCompareIdleMinutesFromGui(#False) + BatteryCompareMeasureMinutesFromGui(#False)) * 2
+EndProcedure
+
+Procedure SaveBatteryCompareTimingFromGui()
+  If gBatteryTestActive
+    ApplySettingsToGui()
+    ProcedureReturn
+  EndIf
+  BatteryCompareIdleMinutesFromGui(#True)
+  BatteryCompareMeasureMinutesFromGui(#True)
+  SaveSettings()
+  ApplyToolTips()
+  RefreshBatteryTestDisplay()
+EndProcedure
+
 Procedure ApplyBatteryCalibrationTargetMinutes(updateActive.i = #True)
   Protected minutes.i = BatteryCalibrationTargetMinutesFromGui(#True)
   SaveSettings()
@@ -9534,6 +7296,7 @@ Procedure SaveBatterySettingsFromGui()
   Protected oldEnergySaverThreshold.i = gSettings\EnergySaverThreshold
   Protected oldEnergySaverBrightnessEnabled.i = gSettings\EnergySaverBrightnessEnabled
   Protected oldEnergySaverBrightness.i = gSettings\EnergySaverBrightness
+  Protected oldBatteryFollowWindowsLevels.i = gSettings\BatteryFollowWindowsLevels
   Protected oldBatteryLowWarningPercent.i = gSettings\BatteryLowWarningPercent
   Protected oldBatteryReservePercent.i = gSettings\BatteryReservePercent
   Protected oldBatteryLowAction.i = gSettings\BatteryLowAction
@@ -9548,11 +7311,12 @@ Procedure SaveBatterySettingsFromGui()
   If IsGadget(#GadgetEnergySaverThreshold) : gSettings\EnergySaverThreshold = GetGadgetState(#GadgetEnergySaverThreshold) : EndIf
   If IsGadget(#GadgetEnergySaverBrightnessEnabled) : gSettings\EnergySaverBrightnessEnabled = GetGadgetState(#GadgetEnergySaverBrightnessEnabled) : EndIf
   If IsGadget(#GadgetEnergySaverBrightness) : gSettings\EnergySaverBrightness = GetGadgetState(#GadgetEnergySaverBrightness) : EndIf
+  If IsGadget(#GadgetBatteryFollowWindowsLevels) : gSettings\BatteryFollowWindowsLevels = GetGadgetState(#GadgetBatteryFollowWindowsLevels) : EndIf
   If IsGadget(#GadgetBatteryLowWarningPercent) : gSettings\BatteryLowWarningPercent = GetGadgetState(#GadgetBatteryLowWarningPercent) : EndIf
   If IsGadget(#GadgetBatteryReservePercent) : gSettings\BatteryReservePercent = GetGadgetState(#GadgetBatteryReservePercent) : EndIf
-  If IsGadget(#GadgetBatteryLowAction) : gSettings\BatteryLowAction = GetGadgetState(#GadgetBatteryLowAction) : EndIf
+  If IsGadget(#GadgetBatteryLowAction) : gSettings\BatteryLowAction = BatteryActionFromComboState(GetGadgetState(#GadgetBatteryLowAction)) : EndIf
   If IsGadget(#GadgetBatteryCriticalPercent) : gSettings\BatteryCriticalPercent = GetGadgetState(#GadgetBatteryCriticalPercent) : EndIf
-  If IsGadget(#GadgetBatteryCriticalAction) : gSettings\BatteryCriticalAction = GetGadgetState(#GadgetBatteryCriticalAction) : EndIf
+  If IsGadget(#GadgetBatteryCriticalAction) : gSettings\BatteryCriticalAction = BatteryActionFromComboState(GetGadgetState(#GadgetBatteryCriticalAction)) : EndIf
   If IsGadget(#GadgetRestoreNormalPlanOnExit) : gSettings\RestoreNormalPlanOnExit = GetGadgetState(#GadgetRestoreNormalPlanOnExit) : EndIf
   If IsGadget(#GadgetBatteryLogEnabled) : gSettings\BatteryLogEnabled = GetGadgetState(#GadgetBatteryLogEnabled) : EndIf
   If IsGadget(#GadgetBatteryLogMinutes) : gSettings\BatteryLogIntervalMinutes = GetGadgetState(#GadgetBatteryLogMinutes) : EndIf
@@ -9579,11 +7343,12 @@ Procedure SaveBatterySettingsFromGui()
   gSettings\EnergySaverThreshold = ClampInt(gSettings\EnergySaverThreshold, 0, 100)
   gSettings\EnergySaverBrightnessEnabled = Bool(gSettings\EnergySaverBrightnessEnabled)
   gSettings\EnergySaverBrightness = ClampInt(gSettings\EnergySaverBrightness, 0, 100)
+  gSettings\BatteryFollowWindowsLevels = Bool(gSettings\BatteryFollowWindowsLevels)
   gSettings\BatteryCriticalPercent = ClampInt(gSettings\BatteryCriticalPercent, 1, 99)
   gSettings\BatteryLowWarningPercent = ClampInt(gSettings\BatteryLowWarningPercent, gSettings\BatteryCriticalPercent + 1, 100)
   gSettings\BatteryReservePercent = ClampInt(gSettings\BatteryReservePercent, gSettings\BatteryCriticalPercent, 100)
-  gSettings\BatteryLowAction = ClampInt(gSettings\BatteryLowAction, #BatteryActionDoNothing, #BatteryActionShutdown)
-  gSettings\BatteryCriticalAction = ClampInt(gSettings\BatteryCriticalAction, #BatteryActionDoNothing, #BatteryActionShutdown)
+  gSettings\BatteryLowAction = ClampBatteryAction(gSettings\BatteryLowAction)
+  gSettings\BatteryCriticalAction = ClampBatteryAction(gSettings\BatteryCriticalAction)
   gSettings\RestoreNormalPlanOnExit = Bool(gSettings\RestoreNormalPlanOnExit)
   gSettings\BatteryLogIntervalMinutes = ClampInt(gSettings\BatteryLogIntervalMinutes, 1, 1440)
   gSettings\BatteryRefreshSeconds = ClampInt(gSettings\BatteryRefreshSeconds, 5, 3600)
@@ -9599,11 +7364,13 @@ Procedure SaveBatterySettingsFromGui()
     gSettings\BatteryStartupDrainPctPerHour = 12.0
   EndIf
   SaveSettings()
-  If oldBatteryLowWarningPercent <> gSettings\BatteryLowWarningPercent Or oldBatteryReservePercent <> gSettings\BatteryReservePercent Or oldBatteryLowAction <> gSettings\BatteryLowAction Or oldBatteryCriticalPercent <> gSettings\BatteryCriticalPercent Or oldBatteryCriticalAction <> gSettings\BatteryCriticalAction
-    ApplyBatterySleepFloorToManagedPlans()
-  EndIf
-  If oldEnergySaverMode <> gSettings\EnergySaverMode Or oldEnergySaverThreshold <> gSettings\EnergySaverThreshold Or oldEnergySaverBrightnessEnabled <> gSettings\EnergySaverBrightnessEnabled Or oldEnergySaverBrightness <> gSettings\EnergySaverBrightness
-    ApplyEnergySaverPolicyToManagedPlans()
+  If gSettings\UsePowerPilotPlans
+    If oldBatteryFollowWindowsLevels <> gSettings\BatteryFollowWindowsLevels Or oldBatteryLowWarningPercent <> gSettings\BatteryLowWarningPercent Or oldBatteryReservePercent <> gSettings\BatteryReservePercent Or oldBatteryLowAction <> gSettings\BatteryLowAction Or oldBatteryCriticalPercent <> gSettings\BatteryCriticalPercent Or oldBatteryCriticalAction <> gSettings\BatteryCriticalAction
+      ApplyBatterySleepFloorToManagedPlans()
+    EndIf
+    If oldEnergySaverMode <> gSettings\EnergySaverMode Or oldEnergySaverThreshold <> gSettings\EnergySaverThreshold Or oldEnergySaverBrightnessEnabled <> gSettings\EnergySaverBrightnessEnabled Or oldEnergySaverBrightness <> gSettings\EnergySaverBrightness
+      ApplyEnergySaverPolicyToManagedPlans()
+    EndIf
   EndIf
   ApplySettingsToGui()
   RefreshBattery(#True)
@@ -9885,21 +7652,19 @@ Procedure OpenLicenseDocument()
   EndIf
 EndProcedure
 
-; Save startup, idle, tooltip, and managed-plan Energy Saver settings.
+; Save shared managed-plan Energy Saver settings. Overview checkboxes that can
+; take a visible moment have their own spinner paths below.
 Procedure SaveSettingsFromGui()
   Protected batteryGuid$
   Protected oldEnergySaverMode.i = gSettings\EnergySaverMode
-  gSettings\AutoStartWithApp = GetGadgetState(#GadgetAutoStart)
-  gSettings\KeepSettingsOnReinstall = GetGadgetState(#GadgetKeepSettings)
-  gSettings\ThrottleMaintenance = GetGadgetState(#GadgetThrottleMaintenance)
-  gSettings\DeepIdleSaver = GetGadgetState(#GadgetDeepIdleSaver)
+  If IsGadget(#GadgetUsePowerPilotPlans)
+    gSettings\UsePowerPilotPlans = GetGadgetState(#GadgetUsePowerPilotPlans)
+  EndIf
   If IsGadget(#GadgetEnergySaverMode)
     gSettings\EnergySaverMode = GetGadgetState(#GadgetEnergySaverMode)
   EndIf
   gSettings\EnergySaverMode = ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)
-  gSettings\ShowToolTips = GetGadgetState(#GadgetShowToolTips)
   SaveSettings()
-  SetStartupRegistry(gSettings\AutoStartWithApp)
   batteryGuid$ = GetSchemeGuidByName(#PlanBattery$)
   If batteryGuid$ <> ""
     ConfigureScheme(@gPlans(2), batteryGuid$)
@@ -9907,10 +7672,312 @@ Procedure SaveSettingsFromGui()
   If oldEnergySaverMode <> gSettings\EnergySaverMode
     ApplyEnergySaverPolicyToManagedPlans()
   EndIf
-  ApplyMaintenanceThrottling(IsEfficiencyPowerMode(GetWindowsPowerModeGuid()), #True)
-  RefreshActiveTimer()
-  ApplyToolTips()
   LogAction("Settings saved.")
+EndProcedure
+
+Procedure SaveAutoStartModeFromGui()
+  If IsGadget(#GadgetAutoStart) = #False
+    ProcedureReturn
+  EndIf
+  gAutoStartRequestedEnabled = Bool(GetGadgetState(#GadgetAutoStart))
+  gAutoStartApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerAutoStartStart)
+    AddWindowTimer(#WindowMain, #TimerAutoStartStart, #ToolTipsStartDelayMs)
+  Else
+    RunQueuedAutoStartModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedAutoStartModeChange()
+  Protected requestedEnabled.i = Bool(gAutoStartRequestedEnabled)
+  Protected ok.i
+  If gAutoStartApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gAutoStartApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerAutoStartStart)
+  EndIf
+  If IsGadget(#GadgetAutoStart)
+    requestedEnabled = Bool(GetGadgetState(#GadgetAutoStart))
+    gAutoStartRequestedEnabled = requestedEnabled
+  EndIf
+  If requestedEnabled = Bool(gSettings\AutoStartWithApp)
+    ProcedureReturn
+  EndIf
+  gSettings\AutoStartWithApp = requestedEnabled
+  SaveSettings()
+  ok = SetStartupRegistry(requestedEnabled)
+  If ok
+    If requestedEnabled
+      LogAction("Start with Windows enabled.")
+    Else
+      LogAction("Start with Windows disabled.")
+    EndIf
+  Else
+    LogAction("Start with Windows update failed.")
+  EndIf
+  RefreshDisplay(#True)
+EndProcedure
+
+Procedure SaveKeepSettingsModeFromGui()
+  If IsGadget(#GadgetKeepSettings) = #False
+    ProcedureReturn
+  EndIf
+  gKeepSettingsRequestedEnabled = Bool(GetGadgetState(#GadgetKeepSettings))
+  gKeepSettingsApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerKeepSettingsStart)
+    AddWindowTimer(#WindowMain, #TimerKeepSettingsStart, #ToolTipsStartDelayMs)
+  Else
+    RunQueuedKeepSettingsModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedKeepSettingsModeChange()
+  Protected requestedEnabled.i = Bool(gKeepSettingsRequestedEnabled)
+  If gKeepSettingsApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gKeepSettingsApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerKeepSettingsStart)
+  EndIf
+  If IsGadget(#GadgetKeepSettings)
+    requestedEnabled = Bool(GetGadgetState(#GadgetKeepSettings))
+    gKeepSettingsRequestedEnabled = requestedEnabled
+  EndIf
+  If requestedEnabled = Bool(gSettings\KeepSettingsOnReinstall)
+    ProcedureReturn
+  EndIf
+  gSettings\KeepSettingsOnReinstall = requestedEnabled
+  SaveSettings()
+  If requestedEnabled
+    LogAction("Keep settings enabled.")
+  Else
+    LogAction("Keep settings disabled.")
+  EndIf
+EndProcedure
+
+Procedure SaveThrottleModeFromGui()
+  If IsGadget(#GadgetThrottleMaintenance) = #False
+    ProcedureReturn
+  EndIf
+  gThrottleRequestedEnabled = Bool(GetGadgetState(#GadgetThrottleMaintenance))
+  gThrottleApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerThrottleStart)
+    AddWindowTimer(#WindowMain, #TimerThrottleStart, #ToolTipsStartDelayMs)
+  Else
+    RunQueuedThrottleModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedThrottleModeChange()
+  Protected requestedEnabled.i = Bool(gThrottleRequestedEnabled)
+  If gThrottleApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gThrottleApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerThrottleStart)
+  EndIf
+  If IsGadget(#GadgetThrottleMaintenance)
+    requestedEnabled = Bool(GetGadgetState(#GadgetThrottleMaintenance))
+    gThrottleRequestedEnabled = requestedEnabled
+  EndIf
+  If requestedEnabled = Bool(gSettings\ThrottleMaintenance)
+    ProcedureReturn
+  EndIf
+  gSettings\ThrottleMaintenance = requestedEnabled
+  SaveSettings()
+  ApplyMaintenanceThrottling(IsEfficiencyPowerMode(GetWindowsPowerModeGuid()), #True)
+  If requestedEnabled
+    LogAction("Background throttling enabled.")
+  Else
+    LogAction("Background throttling disabled.")
+  EndIf
+EndProcedure
+
+Procedure SaveDeepIdleModeFromGui()
+  If IsGadget(#GadgetDeepIdleSaver) = #False
+    ProcedureReturn
+  EndIf
+  gDeepIdleRequestedEnabled = Bool(GetGadgetState(#GadgetDeepIdleSaver))
+  gDeepIdleApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerDeepIdleStart)
+    AddWindowTimer(#WindowMain, #TimerDeepIdleStart, #ToolTipsStartDelayMs)
+  Else
+    RunQueuedDeepIdleModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedDeepIdleModeChange()
+  Protected requestedEnabled.i = Bool(gDeepIdleRequestedEnabled)
+  If gDeepIdleApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gDeepIdleApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerDeepIdleStart)
+  EndIf
+  If IsGadget(#GadgetDeepIdleSaver)
+    requestedEnabled = Bool(GetGadgetState(#GadgetDeepIdleSaver))
+    gDeepIdleRequestedEnabled = requestedEnabled
+  EndIf
+  If requestedEnabled = Bool(gSettings\DeepIdleSaver)
+    ProcedureReturn
+  EndIf
+  gSettings\DeepIdleSaver = requestedEnabled
+  SaveSettings()
+  RefreshActiveTimer()
+  If requestedEnabled
+    LogAction("Deep idle saver enabled.")
+  Else
+    LogAction("Deep idle saver disabled.")
+  EndIf
+EndProcedure
+
+Procedure SaveScreenAwakeModeFromGui()
+  If IsGadget(#GadgetKeepScreenAwake) = #False
+    ProcedureReturn
+  EndIf
+  gScreenAwakeRequestedEnabled = Bool(GetGadgetState(#GadgetKeepScreenAwake))
+  gScreenAwakeApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerScreenAwakeStart)
+    AddWindowTimer(#WindowMain, #TimerScreenAwakeStart, #ToolTipsStartDelayMs)
+  Else
+    RunQueuedScreenAwakeModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedScreenAwakeModeChange()
+  Protected requestedEnabled.i = Bool(gScreenAwakeRequestedEnabled)
+  If gScreenAwakeApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gScreenAwakeApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerScreenAwakeStart)
+  EndIf
+  If IsGadget(#GadgetKeepScreenAwake)
+    requestedEnabled = Bool(GetGadgetState(#GadgetKeepScreenAwake))
+    gScreenAwakeRequestedEnabled = requestedEnabled
+  EndIf
+  If requestedEnabled = Bool(gSettings\KeepScreenAwake)
+    ProcedureReturn
+  EndIf
+  gSettings\KeepScreenAwake = requestedEnabled
+  SaveSettings()
+  ApplyScreenAwakeRuntime(#True)
+EndProcedure
+
+Procedure SaveToolTipsModeFromGui()
+  If IsGadget(#GadgetShowToolTips) = #False
+    ProcedureReturn
+  EndIf
+  gToolTipsRequestedEnabled = Bool(GetGadgetState(#GadgetShowToolTips))
+  gToolTipsApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerToolTipsStart)
+    AddWindowTimer(#WindowMain, #TimerToolTipsStart, #ToolTipsStartDelayMs)
+  Else
+    RunQueuedToolTipsModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedToolTipsModeChange()
+  Protected requestedEnabled.i = Bool(gToolTipsRequestedEnabled)
+  If gToolTipsApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gToolTipsApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerToolTipsStart)
+  EndIf
+  If IsGadget(#GadgetShowToolTips)
+    requestedEnabled = Bool(GetGadgetState(#GadgetShowToolTips))
+    gToolTipsRequestedEnabled = requestedEnabled
+  EndIf
+  If requestedEnabled = Bool(gSettings\ShowToolTips)
+    ProcedureReturn
+  EndIf
+  gSettings\ShowToolTips = requestedEnabled
+  SaveSettings()
+  ApplyToolTips()
+  If requestedEnabled
+    LogAction("Tooltips enabled.")
+  Else
+    LogAction("Tooltips hidden.")
+  EndIf
+EndProcedure
+
+Procedure SavePlanFollowModeFromGui()
+  If IsGadget(#GadgetUsePowerPilotPlans) = #False
+    ProcedureReturn
+  EndIf
+  If gPlanFollowBusy
+    SetGadgetState(#GadgetUsePowerPilotPlans, Bool(gSettings\UsePowerPilotPlans))
+    ProcedureReturn
+  EndIf
+  gPlanFollowRequestedUse = Bool(GetGadgetState(#GadgetUsePowerPilotPlans))
+  gPlanFollowApplyPending = #True
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerPlanFollowStart)
+    AddWindowTimer(#WindowMain, #TimerPlanFollowStart, #PlanFollowStartDelayMs)
+  Else
+    RunQueuedPlanFollowModeChange()
+  EndIf
+EndProcedure
+
+Procedure RunQueuedPlanFollowModeChange()
+  Protected oldUsePowerPilotPlans.i = gSettings\UsePowerPilotPlans
+  Protected requestedUsePowerPilotPlans.i = Bool(gPlanFollowRequestedUse)
+  Protected applied.i
+  If gPlanFollowApplyPending = #False
+    ProcedureReturn
+  EndIf
+  gPlanFollowApplyPending = #False
+  If IsWindow(#WindowMain)
+    RemoveWindowTimer(#WindowMain, #TimerPlanFollowStart)
+  EndIf
+  If IsGadget(#GadgetUsePowerPilotPlans)
+    requestedUsePowerPilotPlans = Bool(GetGadgetState(#GadgetUsePowerPilotPlans))
+    gPlanFollowRequestedUse = requestedUsePowerPilotPlans
+  EndIf
+  If requestedUsePowerPilotPlans = Bool(gSettings\UsePowerPilotPlans)
+    UpdateDependentSettingControls()
+    ProcedureReturn
+  EndIf
+  SetPlanFollowBusy(#True, "Working")
+  UpdateDependentSettingControls()
+  gSettings\UsePowerPilotPlans = requestedUsePowerPilotPlans
+  SaveSettings()
+  If oldUsePowerPilotPlans <> gSettings\UsePowerPilotPlans
+    If IsWindow(#WindowMain)
+      If StartPlanFollowWorker(requestedUsePowerPilotPlans)
+        UpdateDependentSettingControls()
+        ProcedureReturn
+      EndIf
+    EndIf
+    applied = ApplyPlanFollowSettingOnce()
+    If applied
+      If gSettings\UsePowerPilotPlans
+        LogAction("PowerPilot plan follow enabled.")
+      Else
+        LogAction("Following standard Windows plans.")
+      EndIf
+    Else
+      LogAction("Plan follow update failed.")
+    EndIf
+  EndIf
+  SetPlanFollowBusy(#False)
+  UpdateDependentSettingControls()
+  RefreshPlanList(#True)
+  RefreshDisplay(#True)
 EndProcedure
 
 Procedure SaveThemeModeFromGui()
@@ -9946,1284 +8013,7 @@ EndProcedure
 
 ; Fill the PowerPilot Log tab from the retained CSV. The list intentionally
 ; shows the full retained window, not just the last few rows.
-Procedure RefreshBatteryLogPreview()
-  Protected file.i
-  Protected line$
-  Protected added.i
-  Protected fieldCount.i
-  Protected averageField.i
-  Protected instantField.i
-  Protected instantValueField.i
-  Protected instantValue$
-  Protected instantTime$
-  Protected instantDrain$
-  Protected runtimeField.i
-  Protected runtimeValue$
-  Protected powerValue$
-  Protected connected.i
-  Protected dischargeField.i
-  Protected chargeField.i
-  Protected screenEvent$
-  Protected brightness$
-  Protected isEvent.i
-  Protected rowType$
-  Protected displayTimestamp$
-  If IsGadget(#GadgetBatteryLogPreview) = #False
-    ProcedureReturn
-  EndIf
-  If MainWindowVisible() = #False
-    ProcedureReturn
-  EndIf
-  CaptureBatteryLogColumnWidths(#False)
-  ClearGadgetItems(#GadgetBatteryLogPreview)
-  ApplyBatteryLogColumnWidths()
-  PruneBatteryLog()
-  If ReadFile(0, BatteryLogPath())
-    While Eof(0) = 0
-      line$ = ReadString(0)
-      If Left(line$, 9) <> "timestamp" And Trim(line$) <> ""
-        fieldCount = CountString(line$, ",") + 1
-        displayTimestamp$ = BatteryLogTimestampForDisplay(StringField(line$, 1, ","))
-        rowType$ = ""
-        If fieldCount >= 19
-          rowType$ = LCase(StringField(line$, 18, ","))
-        EndIf
-        screenEvent$ = ""
-        brightness$ = ""
-        If fieldCount >= 20
-          screenEvent$ = StringField(line$, 20, ",")
-        EndIf
-        If fieldCount >= 21
-          brightness$ = StringField(line$, 21, ",")
-        EndIf
-        If brightness$ <> ""
-          brightness$ + "%"
-        EndIf
-        isEvent = Bool(rowType$ = "event" Or rowType$ = "app" Or rowType$ = "screen" Or rowType$ = "energy" Or rowType$ = "test")
-        If isEvent
-          If gSettings\BatteryLogShowEvents = #False
-            Continue
-          EndIf
-          If rowType$ = "screen"
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "SCREEN", "", "", "", "", "", "", screenEvent$, brightness$))
-          ElseIf rowType$ = "energy"
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "ENERGY", StringField(line$, 19, ","), "", "", "", "", "", "", ""))
-          ElseIf rowType$ = "app"
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "APP", StringField(line$, 19, ","), "", "", "", "", "", screenEvent$, brightness$))
-          ElseIf rowType$ = "test"
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "TEST", StringField(line$, 19, ","), "", "", "", StringField(line$, 3, ","), FormatSignedBatteryWatts(ValD(StringField(line$, 10, ",")), ValD(StringField(line$, 11, ","))), screenEvent$, brightness$))
-          Else
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "EVENT", StringField(line$, 19, ","), "", "", "", "", "", screenEvent$, brightness$))
-          EndIf
-        Else
-          ; Legacy rows from earlier builds have fewer columns, so field indexes
-          ; are chosen from the detected CSV shape.
-          averageField = 11
-          runtimeField = 12
-          instantField = 0
-          instantValueField = 0
-          dischargeField = 0
-          chargeField = 0
-          If fieldCount >= 17
-            averageField = 13
-            runtimeField = 12
-            instantField = 14
-            instantValueField = 15
-            dischargeField = 10
-            chargeField = 11
-          ElseIf fieldCount >= 16
-            averageField = 13
-            runtimeField = 12
-            instantField = 14
-          EndIf
-          connected = Val(StringField(line$, 3, ","))
-          runtimeValue$ = FormatBatteryRuntimeMinutes(Val(StringField(line$, runtimeField, ",")), connected)
-          If instantField > 0
-            instantTime$ = FormatBatteryMinutes(Val(StringField(line$, instantField, ",")))
-          Else
-            instantTime$ = "Unknown"
-          EndIf
-          If instantValueField > 0
-            instantDrain$ = StrD(ValD(StringField(line$, instantValueField, ",")), 1) + "%/h"
-          Else
-            instantDrain$ = ""
-          EndIf
-          If dischargeField > 0 And chargeField > 0
-            powerValue$ = FormatSignedBatteryWatts(ValD(StringField(line$, dischargeField, ",")), ValD(StringField(line$, chargeField, ",")))
-          Else
-            powerValue$ = ""
-          EndIf
-          AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, StringField(line$, 2, ",") + "%", FormatBatteryMinutes(Val(StringField(line$, averageField, ","))), instantTime$, runtimeValue$, instantDrain$, StringField(line$, 3, ","), powerValue$, screenEvent$, brightness$))
-        EndIf
-        added + 1
-      EndIf
-    Wend
-    CloseFile(0)
-  EndIf
-  If added > 0
-    ; Keep the newest row visible after refresh.
-    SetGadgetState(#GadgetBatteryLogPreview, added - 1)
-  EndIf
-EndProcedure
-
-Procedure.s OverviewShortModeName()
-  If gSettings\EnergySaverMode = #EnergySaverPowerPilotControlled
-    ProcedureReturn "Battery plan always"
-  EndIf
-  ProcedureReturn "auto " + Str(ClampInt(gSettings\EnergySaverThreshold, 0, 100)) + "%"
-EndProcedure
-
-Procedure.s OverviewBatteryStateText()
-  Protected text$
-  If gBattery\Valid = #False
-    ProcedureReturn "Waiting for battery"
-  EndIf
-  text$ = StrD(gBattery\Percent, 1) + "%"
-  If gBattery\Connected
-    text$ + ", plugged in"
-  Else
-    text$ + ", on battery"
-  EndIf
-  If gBattery\Charging
-    text$ + ", charging"
-  ElseIf gBattery\Connected And gBattery\DisconnectedBattery
-    text$ + ", calibration discharge"
-  ElseIf gBattery\DisconnectedBattery
-    text$ + ", discharging"
-  Else
-    text$ + ", idle"
-  EndIf
-  ProcedureReturn text$
-EndProcedure
-
-Procedure.s OverviewEnergySaverText()
-  Protected state$ = "Unknown"
-  If gBattery\Valid
-    If gBattery\EnergySaverOn
-      state$ = "On"
-    Else
-      state$ = "Off"
-    EndIf
-  EndIf
-  ProcedureReturn state$ + ", " + OverviewShortModeName()
-EndProcedure
-
-Procedure.s OverviewCpuText()
-  Protected cpu$ = ReplaceString(CpuInfo(), #CRLF$, #LF$)
-  Protected line1$ = Trim(StringField(cpu$, 1, #LF$))
-  Protected line3$ = Trim(StringField(cpu$, 3, #LF$))
-  Protected line4$ = Trim(StringField(cpu$, 4, #LF$))
-  Protected ram$
-  If line1$ = ""
-    ProcedureReturn "CPU: unknown"
-  EndIf
-  If FindString(line4$, "|")
-    ram$ = Trim(StringField(line4$, 2, "|"))
-  EndIf
-  If ram$ <> ""
-    ProcedureReturn line1$ + #CRLF$ + line3$ + #CRLF$ + ram$
-  EndIf
-  ProcedureReturn line1$ + #CRLF$ + line3$
-EndProcedure
-
-Procedure.s OverviewGpuText()
-  Protected gpu$ = ReplaceString(GpuInfo(), #CRLF$, #LF$)
-  Protected line1$ = Trim(StringField(gpu$, 1, #LF$))
-  Protected line2$ = Trim(StringField(gpu$, 2, #LF$))
-  If line1$ = ""
-    ProcedureReturn "Graphics: unknown"
-  EndIf
-  If line2$ <> ""
-    ProcedureReturn line1$ + #CRLF$ + line2$
-  EndIf
-  ProcedureReturn line1$
-EndProcedure
-
-Procedure.s OverviewRuntimeText()
-  Protected text$
-  Protected fullRuntime$
-  Protected fullRuntimeMinutes.d
-  Protected timeText$
-  Protected capacity$
-  If gBattery\Valid = #False
-    ProcedureReturn "Waiting for battery data."
-  EndIf
-  text$ = "State: " + OverviewBatteryStateText()
-  text$ + #CRLF$ + "Watts: " + FormatSignedBatteryWatts(gBattery\DischargeRateMW, gBattery\ChargeRateMW)
-  If gBattery\Charging And gBattery\EstimateValid
-    timeText$ = FormatBatteryMinutes(gBattery\EstimateMinutes) + " to target"
-  ElseIf gBattery\DisconnectedBattery And gBattery\InstantEstimateValid
-    If BatteryRuntimeEstimateDisplayable(gBattery\InstantEstimateMinutes, gBattery\InstantDrainPctPerHour)
-      timeText$ = FormatBatteryMinutes(gBattery\InstantEstimateMinutes) + " now"
-    Else
-      timeText$ = "needs real drain"
-    EndIf
-  ElseIf gBattery\EstimateValid
-    If BatteryRuntimeEstimateDisplayable(gBattery\EstimateMinutes, gBattery\SmoothedDrainPctPerHour)
-      timeText$ = FormatBatteryMinutes(gBattery\EstimateMinutes) + " average"
-    Else
-      timeText$ = "needs real drain"
-    EndIf
-  ElseIf gBattery\RuntimeValid
-    timeText$ = FormatBatteryMinutes(gBattery\RuntimeMinutes) + " Windows"
-  ElseIf gBattery\Connected And gBattery\Charging = #False And gBattery\DisconnectedBattery = #False
-    timeText$ = "not discharging"
-  Else
-    timeText$ = "calculating"
-  EndIf
-  If gBattery\Connected And gBattery\DisconnectedBattery = #False
-    fullRuntime$ = "paused on AC"
-  ElseIf gBattery\SmoothedDrainPctPerHour > 0.0 And BatteryEffectiveMaxPercent() > gSettings\BatteryMinPercent
-    fullRuntimeMinutes = ((BatteryEffectiveMaxPercent() - gSettings\BatteryMinPercent) / gBattery\SmoothedDrainPctPerHour) * 60.0
-    If BatteryRuntimeEstimateDisplayable(fullRuntimeMinutes, gBattery\SmoothedDrainPctPerHour)
-      fullRuntime$ = FormatBatteryMinutes(fullRuntimeMinutes)
-    Else
-      fullRuntime$ = "needs real drain"
-    EndIf
-  Else
-    fullRuntime$ = "calculating"
-  EndIf
-  text$ + #CRLF$ + "Time: " + timeText$ + "; full-min " + fullRuntime$
-  If gBatteryStableFullMWh > 0.0 And gBatteryStableDesignMWh > 0.0
-    capacity$ = FormatWh(gBatteryStableFullMWh) + " / " + FormatWh(gBatteryStableDesignMWh)
-    If gBatteryStableWearPercent > 0.0
-      capacity$ + ", wear " + StrD(gBatteryStableWearPercent, 1) + "%"
-    EndIf
-  ElseIf gBattery\FullMWh > 0.0 And gBattery\DesignMWh > 0.0
-    capacity$ = FormatWh(gBattery\FullMWh) + " / " + FormatWh(gBattery\DesignMWh)
-    If gBattery\WearPercent > 0.0
-      capacity$ + ", wear " + StrD(gBattery\WearPercent, 1) + "%"
-    EndIf
-  Else
-    capacity$ = "Unknown"
-  EndIf
-  text$ + #CRLF$ + "Capacity: " + capacity$
-  ProcedureReturn text$
-EndProcedure
-
-Procedure.s OverviewPowerPilotText()
-  Protected text$
-  Protected appUse$
-  If gPowerPilotCpuWindowValid
-    appUse$ = "1m " + StrD(gPowerPilotCpuWindowMw, 2) + " mW"
-    If gPowerPilotCpuAverageValid
-      appUse$ + ", avg " + StrD(gPowerPilotCpuAverageMw, 2) + " mW"
-    EndIf
-  Else
-    appUse$ = "sampling"
-  EndIf
-  text$ = "Read " + Str(ClampInt(gSettings\BatteryRefreshSeconds, 5, 3600)) + "s, log " + Str(ClampInt(gSettings\BatteryLogIntervalMinutes, 1, 1440)) + "m; app " + appUse$
-  text$ + #CRLF$ + "Energy Saver: " + OverviewShortModeName() + ", " + EnergySaverBrightnessText()
-  ProcedureReturn text$
-EndProcedure
-
-Procedure.s OverviewDisplayText()
-  Protected screen$
-  Protected brightness$
-  screen$ = Trim(gLastScreenEvent$)
-  If screen$ = ""
-    screen$ = "waiting"
-  EndIf
-  If gLastScreenBrightnessPercent >= 0 And gLastScreenBrightnessPercent <= 100
-    brightness$ = Str(gLastScreenBrightnessPercent) + "%"
-  Else
-    brightness$ = "unknown"
-  EndIf
-  ProcedureReturn "Screen: " + screen$ + #CRLF$ + "Brightness: " + brightness$ + #CRLF$ + "Saver policy: " + EnergySaverBrightnessText()
-EndProcedure
-
-Procedure RefreshOverviewPanels()
-  If MainWindowVisible() = #False
-    ProcedureReturn
-  EndIf
-  If IsGadget(#GadgetOverviewBatteryState)
-    SetGadgetTextIfChanged(#GadgetOverviewBatteryState, OverviewBatteryStateText())
-  EndIf
-  If IsGadget(#GadgetOverviewSaverState)
-    SetGadgetTextIfChanged(#GadgetOverviewSaverState, OverviewEnergySaverText())
-  EndIf
-  If IsGadget(#GadgetOverviewRuntime)
-    SetGadgetTextIfChanged(#GadgetOverviewRuntime, OverviewRuntimeText())
-  EndIf
-  If IsGadget(#GadgetOverviewPowerPilot)
-    SetGadgetTextIfChanged(#GadgetOverviewPowerPilot, OverviewPowerPilotText())
-  EndIf
-  If IsGadget(#GadgetOverviewDisplay)
-    SetGadgetTextIfChanged(#GadgetOverviewDisplay, OverviewDisplayText())
-  EndIf
-EndProcedure
-
-; Update the Battery Graph tab and redraw graph/stats after every battery
-; refresh. Unknown text is only shown when no valid battery provider responded.
-Procedure RefreshPowerPilotDrawDisplay()
-  Protected now.q = Date()
-  Protected nowCpu.q = CurrentProcessCpuTime100Ns()
-  Protected drainBasisMW.d
-  Protected drainBasisEstimated.i
-  Protected drainBasisPctPerHour.d
-  Protected runtimeFullMWh.d = BatteryRuntimeFullMWh()
-  Protected live.PowerPilotUseWindowResult
-  Protected average.PowerPilotUseWindowResult
-  Protected averageMinutes.i = ClampInt(gSettings\PowerPilotUseAverageMinutes, #PowerPilotUseAverageMinMinutes, #PowerPilotUseAverageMaxMinutes)
-  Protected suffix$
-  If gBatteryNativeFallbackUsed
-    suffix$ = " fallback"
-  EndIf
-  If IsGadget(#GadgetPowerPilotDraw) = #False
-    ProcedureReturn
-  EndIf
-  If nowCpu <= 0
-    gPowerPilotCpuWindowValid = #False
-    gPowerPilotCpuAverageValid = #False
-    SetGadgetTextIfChanged(#GadgetPowerPilotDraw, "Unavailable" + suffix$)
-    If IsGadget(#GadgetPowerPilotDrawAverage)
-      SetGadgetTextIfChanged(#GadgetPowerPilotDrawAverage, "Unavailable")
-    EndIf
-    ProcedureReturn
-  EndIf
-  AddPowerPilotUsePoint(now, nowCpu)
-  If gPowerPilotUsePointCount < 2
-    gPowerPilotCpuWindowValid = #False
-    gPowerPilotCpuAverageValid = #False
-    SetGadgetTextIfChanged(#GadgetPowerPilotDraw, "Sampling 60s" + suffix$)
-    If IsGadget(#GadgetPowerPilotDrawAverage)
-      SetGadgetTextIfChanged(#GadgetPowerPilotDrawAverage, "Sampling")
-    EndIf
-    ProcedureReturn
-  EndIf
-  drainBasisMW = gBattery\DischargeRateMW
-  If drainBasisMW <= 0.0 And runtimeFullMWh > 0.0
-    drainBasisPctPerHour = gBattery\SmoothedDrainPctPerHour
-    If drainBasisPctPerHour <= 0.0
-      drainBasisPctPerHour = gSettings\BatteryLastDrainPctPerHour
-    EndIf
-    If drainBasisPctPerHour <= 0.0
-      drainBasisPctPerHour = gSettings\BatteryStartupDrainPctPerHour
-    EndIf
-    If drainBasisPctPerHour > 0.0
-      drainBasisMW = runtimeFullMWh * (drainBasisPctPerHour / 100.0)
-      drainBasisEstimated = #True
-    EndIf
-  EndIf
-  CalculatePowerPilotUseWindow(#PowerPilotUseWindowSeconds, now, nowCpu, drainBasisMW, runtimeFullMWh, @live)
-  CalculatePowerPilotUseWindow(averageMinutes * 60, now, nowCpu, drainBasisMW, runtimeFullMWh, @average)
-  gPowerPilotCpuWindowValid = live\Valid
-  gPowerPilotCpuWindowSeconds = live\CpuWindowSeconds
-  gPowerPilotCpuWindowTotalPercent = live\CpuTotalPercent
-  gPowerPilotCpuWindowMw = live\Milliwatts
-  gPowerPilotCpuWindowSecondsCost = live\SecondsCost
-  gPowerPilotCpuWindowDrainBasisMW = drainBasisMW
-  gPowerPilotCpuWindowDrainBasisEstimated = drainBasisEstimated
-  gPowerPilotCpuWindowDrainBasisPctPerHour = drainBasisPctPerHour
-  gPowerPilotCpuAverageValid = average\Valid
-  gPowerPilotCpuAverageSeconds = average\CpuWindowSeconds
-  gPowerPilotCpuAverageTotalPercent = average\CpuTotalPercent
-  gPowerPilotCpuAverageMw = average\Milliwatts
-  gPowerPilotCpuAverageSecondsCost = average\SecondsCost
-  If gPowerPilotCpuWindowValid
-    SetGadgetTextIfChanged(#GadgetPowerPilotDraw, FormatPowerPilotUseEstimate(gPowerPilotCpuWindowMw, gPowerPilotCpuWindowSecondsCost) + suffix$)
-  Else
-    SetGadgetTextIfChanged(#GadgetPowerPilotDraw, "Sampling 60s" + suffix$)
-  EndIf
-  If IsGadget(#GadgetPowerPilotDrawAverage)
-    If gPowerPilotCpuAverageValid
-      SetGadgetTextIfChanged(#GadgetPowerPilotDrawAverage, FormatPowerPilotUseEstimate(gPowerPilotCpuAverageMw, gPowerPilotCpuAverageSecondsCost))
-    Else
-      SetGadgetTextIfChanged(#GadgetPowerPilotDrawAverage, "Sampling")
-    EndIf
-  EndIf
-  RefreshOverviewPanels()
-  RefreshPowerUseDetails()
-EndProcedure
-
-Procedure RefreshPowerUseDetails()
-  Protected summary$
-  Protected status$
-  If IsGadget(#GadgetPowerUseSummary) = #False
-    ProcedureReturn
-  EndIf
-  If gPowerPilotCpuWindowValid
-    summary$ = "CPU time: " + StrD(gPowerPilotCpuWindowSeconds, 2) + " sec / 60 sec" + #CRLF$
-    summary$ + "CPU load: " + StrD(gPowerPilotCpuWindowTotalPercent, 3) + "% total CPU" + #CRLF$
-    summary$ + "App power draw: " + StrD(gPowerPilotCpuWindowMw, 2) + " mW" + #CRLF$
-    If gPowerPilotCpuAverageValid
-      summary$ + "Average (" + Str(gSettings\PowerPilotUseAverageMinutes) + "m): " + StrD(gPowerPilotCpuAverageMw, 2) + " mW" + #CRLF$
-    EndIf
-    summary$ + "Full-to-empty cost: about " + Str(gPowerPilotCpuWindowSecondsCost) + " sec"
-  Else
-    summary$ = "Waiting for 60 seconds of app CPU samples."
-  EndIf
-  If gBatteryNativeFallbackUsed
-    status$ = "Source: WMI fallback."
-  Else
-    status$ = "Source: native Windows battery driver."
-  EndIf
-  If gBattery\DischargeRateMW > 0.0
-    status$ + #CRLF$ + "Battery draw now: " + StrD(gBattery\DischargeRateMW / 1000.0, 2) + " W"
-  ElseIf gPowerPilotCpuWindowDrainBasisEstimated And gPowerPilotCpuWindowDrainBasisMW > 0.0
-    status$ + #CRLF$ + "Drain basis: about " + StrD(gPowerPilotCpuWindowDrainBasisMW / 1000.0, 2) + " W from " + StrD(gPowerPilotCpuWindowDrainBasisPctPerHour, 1) + "%/h."
-  ElseIf gPowerPilotCpuWindowDrainBasisMW > 0.0
-    status$ + #CRLF$ + "Drain basis: about " + StrD(gPowerPilotCpuWindowDrainBasisMW / 1000.0, 2) + " W."
-  Else
-    status$ + #CRLF$ + "Drain basis: unavailable."
-  EndIf
-  SetGadgetTextIfChanged(#GadgetPowerUseSummary, summary$)
-  SetGadgetTextIfChanged(#GadgetPowerUseStatus, status$)
-EndProcedure
-
-Procedure RefreshBatteryDisplay()
-  Protected connection$
-  Protected charging$
-  Protected state$
-  Protected estimate$
-  Protected instantEstimate$
-  Protected runtime$
-  Protected fullEstimate$
-  Protected fullEstimateMinutes.d
-  Protected nominalEstimate$
-  Protected nominalEstimateMinutes.d
-  Protected wear$
-  Protected maxCapacity$
-  Protected pluggedIdleText$
-  Protected floorText$ = " to " + Str(gSettings\BatteryMinPercent) + "%"
-  Protected targetText$
-  Protected ceilingPercent.d
-  Protected estimateRate.d
-  If MainWindowVisible() = #False
-    ProcedureReturn
-  EndIf
-  If IsGadget(#GadgetBatteryPercent) = #False
-    ProcedureReturn
-  EndIf
-  If gBattery\Valid = #False
-    SetGadgetTextIfChanged(gFrameBatteryEstimate, "Time Estimates")
-    SetGadgetText(#GadgetBatteryPercent, "Unknown")
-    SetGadgetText(#GadgetBatteryConnection, "Unknown")
-    SetGadgetText(#GadgetBatteryCharging, "Unknown")
-    SetGadgetText(#GadgetBatteryCapacity, "Unknown")
-    SetGadgetText(#GadgetBatteryRates, "Unknown")
-    SetGadgetText(#GadgetBatteryVoltage, "Unknown")
-    RefreshPowerPilotDrawDisplay()
-    SetGadgetText(#GadgetBatteryEstimate, "Unknown")
-    SetGadgetText(#GadgetBatteryInstantEstimate, "Unknown")
-    SetGadgetText(#GadgetBatteryRuntime, "Unknown")
-    SetGadgetText(#GadgetBatteryFullEstimate, "Unknown")
-    SetGadgetText(#GadgetBatteryWear, "Unknown")
-    SetGadgetText(#GadgetBatteryNominalEstimate, "Unknown")
-    SetGadgetText(#GadgetBatteryMaxCapacity, "Unknown")
-    SetGadgetText(#GadgetBatteryCycle, "Unknown")
-    If BatteryGraphTabVisible()
-      DrawBatteryGraph()
-    EndIf
-    RefreshBatteryTestDisplay()
-    RefreshOverviewPanels()
-    ProcedureReturn
-  EndIf
-  SetGadgetTextIfChanged(gFrameBatteryEstimate, "Time Estimates - read " + FormatDate("%hh:%ii:%ss", gBattery\Timestamp))
-  ceilingPercent = BatteryEffectiveMaxPercent()
-  If gBattery\Connected
-    connection$ = "Plugged in"
-  Else
-    connection$ = "On battery"
-  EndIf
-  If gBattery\Charging
-    charging$ = "Charging"
-  ElseIf gBattery\DisconnectedBattery
-    charging$ = "Discharging"
-  Else
-    charging$ = "Not charging"
-  EndIf
-  If gBattery\Connected
-    state$ = "Plugged in"
-  Else
-    state$ = "On battery"
-  EndIf
-  If gBattery\Charging
-    state$ + ", charging"
-  ElseIf gBattery\Connected And gBattery\DisconnectedBattery
-    state$ + ", calibration discharge"
-  ElseIf gBattery\DisconnectedBattery
-    state$ + ", discharging"
-  Else
-    state$ + ", idle"
-  EndIf
-  If gBattery\Charging
-    targetText$ = " to " + StrD(ceilingPercent, 0) + "%"
-    estimateRate = gBattery\SmoothedChargePctPerHour
-  Else
-    targetText$ = floorText$
-    estimateRate = gBattery\SmoothedDrainPctPerHour
-  EndIf
-  If gBattery\Connected And gBattery\Charging = #False And gBattery\DisconnectedBattery = #False
-    If gBattery\Percent >= ceilingPercent - 0.5
-      pluggedIdleText$ = "At charge target"
-    Else
-      pluggedIdleText$ = "Plugged in, idle"
-    EndIf
-  Else
-    pluggedIdleText$ = "Plugged in"
-  EndIf
-  If gBattery\EstimateValid
-    If gBattery\Charging And gBattery\EstimateMinutes <= 0
-      estimate$ = "At charge target"
-    ElseIf gBattery\Charging Or BatteryRuntimeEstimateDisplayable(gBattery\EstimateMinutes, estimateRate)
-      estimate$ = FormatBatteryMinutes(gBattery\EstimateMinutes) + targetText$ + " at " + StrD(estimateRate, 1) + "%/h"
-      If gBattery\EstimateLowConfidence
-        estimate$ + " low confidence"
-      EndIf
-    ElseIf gBattery\Connected And gBattery\DisconnectedBattery = #False
-      estimate$ = pluggedIdleText$
-    Else
-      estimate$ = "Needs real drain"
-    EndIf
-  ElseIf gBattery\Connected
-    If gBattery\Phase = #BatteryPhasePluggedDischargingCalibration
-      estimate$ = "Waiting for drain data"
-    Else
-      estimate$ = pluggedIdleText$
-    EndIf
-  Else
-    estimate$ = "Calculating"
-  EndIf
-  If gBattery\Charging
-    If gBattery\EstimateValid And gBattery\EstimateMinutes <= 0
-      instantEstimate$ = "At charge target"
-    ElseIf gBattery\EstimateValid
-      instantEstimate$ = "Using average"
-    Else
-      instantEstimate$ = "Calculating"
-    EndIf
-  ElseIf gBattery\InstantEstimateValid
-    If BatteryRuntimeEstimateDisplayable(gBattery\InstantEstimateMinutes, gBattery\InstantDrainPctPerHour)
-      instantEstimate$ = FormatBatteryMinutes(gBattery\InstantEstimateMinutes) + targetText$
-      If gBattery\EstimateLowConfidence
-        instantEstimate$ + " low confidence"
-      EndIf
-    Else
-      instantEstimate$ = "Needs real drain"
-    EndIf
-  ElseIf gBattery\Connected
-    If gBattery\Phase = #BatteryPhasePluggedDischargingCalibration
-      instantEstimate$ = "Waiting for drain data"
-    ElseIf gBattery\DisconnectedBattery = #False
-      instantEstimate$ = "Not discharging"
-    Else
-      instantEstimate$ = "Plugged in"
-    EndIf
-  Else
-    instantEstimate$ = "Calculating"
-  EndIf
-  If gBattery\Charging
-    runtime$ = "Not reported"
-  ElseIf gBattery\RuntimeValid
-    runtime$ = FormatBatteryMinutes(gBattery\RuntimeMinutes)
-  ElseIf gBattery\Connected
-    runtime$ = "Not reported"
-  Else
-    runtime$ = "Unknown"
-  EndIf
-  If gBattery\Connected And gBattery\DisconnectedBattery = #False
-    fullEstimate$ = "Paused on AC"
-  ElseIf gBattery\SmoothedDrainPctPerHour > 0.0 And ceilingPercent > gSettings\BatteryMinPercent
-    fullEstimateMinutes = ((ceilingPercent - gSettings\BatteryMinPercent) / gBattery\SmoothedDrainPctPerHour) * 60.0
-    If BatteryRuntimeEstimateDisplayable(fullEstimateMinutes, gBattery\SmoothedDrainPctPerHour)
-      fullEstimate$ = FormatBatteryMinutes(fullEstimateMinutes) + " (" + StrD(ceilingPercent, 0) + "->" + Str(gSettings\BatteryMinPercent) + "%)"
-    Else
-      fullEstimate$ = "Needs real drain"
-    EndIf
-  Else
-    fullEstimate$ = "Calculating"
-  EndIf
-  nominalEstimate$ = "Unknown"
-  If gBattery\Connected And gBattery\DisconnectedBattery = #False
-    nominalEstimate$ = "Paused on AC"
-  ElseIf gBatteryStableDesignMWh > 0.0 And BatteryRuntimeFullMWh() > 0.0 And gBattery\SmoothedDrainPctPerHour > 0.0 And ceilingPercent > gSettings\BatteryMinPercent
-    nominalEstimateMinutes = (((ceilingPercent - gSettings\BatteryMinPercent) / gBattery\SmoothedDrainPctPerHour) * 60.0) * (gBatteryStableDesignMWh / BatteryRuntimeFullMWh())
-    If BatteryRuntimeEstimateDisplayable(nominalEstimateMinutes, gBattery\SmoothedDrainPctPerHour)
-      nominalEstimate$ = FormatBatteryMinutes(nominalEstimateMinutes)
-    Else
-      nominalEstimate$ = "Needs real drain"
-    EndIf
-  ElseIf gBattery\DesignMWh > 0.0 And gBattery\FullMWh > 0.0 And gBattery\SmoothedDrainPctPerHour > 0.0 And ceilingPercent > gSettings\BatteryMinPercent
-    nominalEstimateMinutes = (((ceilingPercent - gSettings\BatteryMinPercent) / gBattery\SmoothedDrainPctPerHour) * 60.0) * (gBattery\DesignMWh / gBattery\FullMWh)
-    If BatteryRuntimeEstimateDisplayable(nominalEstimateMinutes, gBattery\SmoothedDrainPctPerHour)
-      nominalEstimate$ = FormatBatteryMinutes(nominalEstimateMinutes)
-    Else
-      nominalEstimate$ = "Needs real drain"
-    EndIf
-  ElseIf gBattery\SmoothedDrainPctPerHour <= 0.0
-    nominalEstimate$ = "Calculating"
-  EndIf
-  If gBatteryStableDesignMWh > 0.0 And gBatteryStableFullMWh > 0.0
-    wear$ = StrD(gBatteryStableWearPercent, 1) + "%"
-    maxCapacity$ = StrD(gBatteryStableFullMWh, 0) + " / " + StrD(gBatteryStableDesignMWh, 0) + " mWh stable"
-  ElseIf gBattery\DesignMWh > 0.0 And gBattery\FullMWh > 0.0
-    wear$ = StrD(gBattery\WearPercent, 1) + "%"
-    maxCapacity$ = StrD(gBattery\FullMWh, 0) + " / " + StrD(gBattery\DesignMWh, 0) + " mWh"
-  ElseIf gBattery\FullMWh > 0.0
-    wear$ = "Unknown"
-    maxCapacity$ = StrD(gBattery\FullMWh, 0) + " mWh"
-  Else
-    wear$ = "Unknown"
-    maxCapacity$ = "Unknown"
-  EndIf
-  SetGadgetTextIfChanged(#GadgetBatteryPercent, StrD(gBattery\Percent, 1) + "%")
-  SetGadgetTextIfChanged(#GadgetBatteryConnection, state$)
-  SetGadgetTextIfChanged(#GadgetBatteryCharging, "")
-  SetGadgetTextIfChanged(#GadgetBatteryCapacity, StrD(gBattery\RemainingMWh, 0) + " mWh")
-  SetGadgetTextIfChanged(#GadgetBatteryRates, FormatSignedBatteryWatts(gBattery\DischargeRateMW, gBattery\ChargeRateMW))
-  If gBattery\VoltageMV > 0.0
-    SetGadgetTextIfChanged(#GadgetBatteryVoltage, StrD(gBattery\VoltageMV / 1000.0, 2) + " V")
-  Else
-    SetGadgetTextIfChanged(#GadgetBatteryVoltage, "Unknown")
-  EndIf
-  RefreshPowerPilotDrawDisplay()
-  RefreshOverviewPanels()
-  SetGadgetTextIfChanged(#GadgetBatteryEstimate, estimate$)
-  SetGadgetTextIfChanged(#GadgetBatteryInstantEstimate, instantEstimate$)
-  SetGadgetTextIfChanged(#GadgetBatteryRuntime, runtime$)
-  SetGadgetTextIfChanged(#GadgetBatteryFullEstimate, fullEstimate$)
-  SetGadgetTextIfChanged(#GadgetBatteryWear, wear$)
-  SetGadgetTextIfChanged(#GadgetBatteryNominalEstimate, nominalEstimate$)
-  SetGadgetTextIfChanged(#GadgetBatteryMaxCapacity, maxCapacity$)
-  SetGadgetTextIfChanged(#GadgetBatteryCycle, Str(gBattery\CycleCount))
-  If BatteryGraphTabVisible()
-    DrawBatteryGraph()
-  EndIf
-  RefreshBatteryStatsSummary()
-  RefreshBatteryTestDisplay()
-EndProcedure
-
-Macro DrawBatteryMarkerGlyph(markerDrawX, markerDrawY, markerText)
-  shortLabel$ = markerText
-  If shortLabel$ <> ""
-    DrawingMode(#PB_2DDrawing_Transparent)
-    FrontColor(RGB(0, 0, 0))
-    For labelOffsetY = -UiDpiScaleY(2) To UiDpiScaleY(2)
-      For labelOffsetX = -UiDpiScaleX(2) To UiDpiScaleX(2)
-        If labelOffsetX <> 0 Or labelOffsetY <> 0
-          DrawText(markerDrawX + labelOffsetX, markerDrawY + labelOffsetY, shortLabel$)
-        EndIf
-      Next
-    Next
-    FrontColor(RGB(255, 255, 255))
-    DrawText(markerDrawX, markerDrawY, shortLabel$)
-  EndIf
-EndMacro
-
-Macro DrawStackedBatteryMarkerLabel(markerX, markerText)
-  shortLabel$ = markerText
-  If shortLabel$ <> ""
-    x = markerX
-    labelWidth = TextWidth(shortLabel$)
-    labelColumnIndex = -1
-    For occupiedIndex = 0 To labelColumnCount - 1
-      If Abs(x - labelColumnX(occupiedIndex)) < UiDpiScaleX(10)
-        labelColumnIndex = occupiedIndex
-        Break
-      EndIf
-    Next
-    If labelColumnIndex < 0
-      If labelColumnCount <= 127
-        labelColumnIndex = labelColumnCount
-        labelColumnX(labelColumnIndex) = x
-        labelColumnNextSlot(labelColumnIndex) = 0
-        labelColumnCount + 1
-      Else
-        labelColumnIndex = 127
-      EndIf
-    EndIf
-    labelSlot = labelColumnNextSlot(labelColumnIndex)
-    labelColumnNextSlot(labelColumnIndex) + 1
-    If labelSlot > labelMaxSlots : labelSlot = labelMaxSlots : EndIf
-    eventLabelY = top + UiDpiScaleY(3) + (labelSlot * labelStackStep)
-    labelDrawLeft = x - (labelWidth / 2)
-    If labelDrawLeft < left + UiDpiScaleX(2) : labelDrawLeft = left + UiDpiScaleX(2) : EndIf
-    If labelDrawLeft + labelWidth > right : labelDrawLeft = right - labelWidth : EndIf
-    If labelDrawLeft < left + UiDpiScaleX(2) : labelDrawLeft = left + UiDpiScaleX(2) : EndIf
-    DrawBatteryMarkerGlyph(labelDrawLeft, eventLabelY, shortLabel$)
-  EndIf
-EndMacro
-
-; Draw the selectable gliding battery graph. The graph always uses a 0%-100%
-; vertical scale so different windows are visually comparable. Line color is
-; contextual: blue for continuous normal samples, green when Energy Saver was
-; active, and orange when the app has a break/offline gap and must draw a flat
-; discontinued span instead of pretending it measured a real battery slope.
-; Drawing goes to an offscreen image first, then blits once to the canvas to
-; avoid flicker during 1-second Battery Test refreshes.
-Procedure DrawBatteryGraph()
-  Protected buffer.i
-  Protected width.i
-  Protected height.i
-  Protected logicalWidth.i
-  Protected logicalHeight.i
-  Protected left.i = UiDpiScaleX(54)
-  Protected top.i = UiDpiScaleY(64)
-  Protected right.i
-  Protected bottom.i
-  Protected i.i
-  Protected tick.q
-  Protected startTime.q
-  Protected endTime.q
-  Protected graphWindowSeconds.q
-  Protected firstHour.q
-  Protected visibleCount.i
-  Protected x1.i
-  Protected y1.i
-  Protected x2.i
-  Protected y2.i
-  Protected pathX1.d
-  Protected pathY1.d
-  Protected pathX2.d
-  Protected pathY2.d
-  Protected pathYJump.d
-  Protected plotTop.d
-  Protected plotBottom.d
-  Protected plotHeight.d
-  Protected plotLineInset.d = 1.5 * UiDpiStrokeScale()
-  Protected x.i
-  Protected labelHeight.i
-  Protected legendY.i
-  Protected legendLineY.i
-  Protected legendTextY.i
-  Protected legendX.i
-  Protected minPercent.d = 0.0
-  Protected maxPercent.d = 100.0
-  Protected span.d
-  Protected percent.d
-  Protected xScale.d
-  Protected flatSegment.i
-  Protected segmentKind.i
-  Protected previousSegmentKind.i = -1
-  Protected markerColor.i
-  Protected lastMarkerX.i = -99999
-  Protected lastMarkerColor.i = -1
-  Protected segmentStart.q
-  Protected segmentEnd.q
-  Protected drawStart.q
-  Protected drawEnd.q
-  Protected transitionTime.q
-  Protected visiblePointCount.i
-  Protected eventLabelY.i
-  Protected label$
-  Protected shortLabel$
-  Protected eventX.i
-  Protected labelWidth.i
-  Protected labelDrawLeft.i
-  Protected labelDrawRight.i
-  Protected occupiedIndex.i
-  Protected labelColumnCount.i
-  Protected labelColumnIndex.i
-  Protected labelSlot.i
-  Protected labelMaxSlots.i = 7
-  Protected labelStackStep.i
-  Protected labelOffsetX.i
-  Protected labelOffsetY.i
-  Protected graphBackColor.i
-  Protected graphGridMajorColor.i
-  Protected graphGridMinorColor.i
-  Protected graphGridColor.i
-  Protected graphBorderLightColor.i
-  Protected graphBorderDarkColor.i
-  Protected graphAxisColor.i
-  Protected graphTextColor.i
-  Protected graphSubtleTextColor.i
-  Dim labelColumnX.i(127)
-  Dim labelColumnNextSlot.i(127)
-  If IsGadget(#GadgetBatteryGraph) = #False
-    ProcedureReturn
-  EndIf
-  logicalWidth = GadgetWidth(#GadgetBatteryGraph)
-  logicalHeight = GadgetHeight(#GadgetBatteryGraph)
-  width = DesktopScaledX(logicalWidth)
-  height = DesktopScaledY(logicalHeight)
-  If width <= 0 Or height <= 0
-    ProcedureReturn
-  EndIf
-  If gThemeDarkActive
-    graphBackColor = RGB(28, 28, 28)
-    graphGridMajorColor = RGB(88, 88, 84)
-    graphGridMinorColor = RGB(56, 56, 54)
-    graphGridColor = RGB(72, 72, 68)
-    graphBorderLightColor = RGB(76, 76, 74)
-    graphBorderDarkColor = RGB(112, 112, 108)
-    graphAxisColor = RGB(178, 178, 174)
-    graphTextColor = RGB(236, 236, 232)
-    graphSubtleTextColor = RGB(192, 192, 188)
-  Else
-    graphBackColor = RGB(250, 250, 248)
-    graphGridMajorColor = RGB(154, 154, 148)
-    graphGridMinorColor = RGB(218, 218, 214)
-    graphGridColor = RGB(188, 188, 184)
-    graphBorderLightColor = RGB(214, 214, 210)
-    graphBorderDarkColor = RGB(142, 142, 138)
-    graphAxisColor = RGB(48, 48, 48)
-    graphTextColor = RGB(24, 24, 24)
-    graphSubtleTextColor = RGB(70, 70, 70)
-  EndIf
-  buffer = CreateImage(#PB_Any, width, height, 32, graphBackColor)
-  If buffer = 0
-    ProcedureReturn
-  EndIf
-  right = width - UiDpiScaleX(14)
-  bottom = height - UiDpiScaleY(36)
-  If gSettings\BatteryGraphShowMarkers = #False
-    top = UiDpiScaleY(42)
-  EndIf
-  plotTop = top + plotLineInset
-  plotBottom = bottom - plotLineInset
-  plotHeight = plotBottom - plotTop
-  endTime = Date()
-  If gBatteryGraphCount > 0 And gBatteryGraph(gBatteryGraphCount - 1)\Timestamp > endTime
-    endTime = gBatteryGraph(gBatteryGraphCount - 1)\Timestamp
-  EndIf
-  graphWindowSeconds = BatteryGraphWindowSeconds()
-  startTime = endTime - graphWindowSeconds
-  xScale = (right - left) / graphWindowSeconds
-  span = maxPercent - minPercent
-  If span <= 0.0 : span = 1.0 : EndIf
-  If StartDrawing(ImageOutput(buffer))
-    If gFontUi : DrawingFont(FontID(gFontUi)) : EndIf
-    Box(0, 0, width, height, graphBackColor)
-    labelHeight = TextHeight("100%")
-    labelStackStep = labelHeight + UiDpiScaleY(6)
-    legendY = UiDpiScaleY(8)
-    legendLineY = legendY + (labelHeight / 2)
-    DrawingMode(#PB_2DDrawing_Default)
-    ; Hour marks are computed from wall-clock hours so date labels stay stable
-    ; as the gliding window moves.
-    firstHour = ParseDate("%yyyy-%mm-%dd %hh:%ii:%ss", FormatDate("%yyyy-%mm-%dd %hh:00:00", startTime))
-    If firstHour < startTime
-      firstHour = AddDate(firstHour, #PB_Date_Hour, 1)
-    EndIf
-    tick = firstHour
-    While tick <= endTime
-      x = left + ((tick - startTime) * xScale)
-      If x >= left And x <= right
-        If FormatDate("%hh", tick) = "00"
-          FrontColor(graphGridMajorColor)
-        Else
-          FrontColor(graphGridMinorColor)
-        EndIf
-        LineXY(x, top, x, bottom)
-      EndIf
-      tick = AddDate(tick, #PB_Date_Hour, 1)
-    Wend
-    FrontColor(graphGridColor)
-    For i = 0 To 4
-      y1 = top + ((bottom - top) * i / 4)
-      LineXY(left, y1, right, y1)
-    Next
-    Box(0, 0, width, 1, graphBorderLightColor)
-    Box(0, height - 1, width, 1, graphBorderDarkColor)
-    Box(0, 0, 1, height, graphBorderLightColor)
-    Box(width - 1, 0, 1, height, graphBorderLightColor)
-    FrontColor(graphAxisColor)
-    Box(left, top, right - left + 1, 1, graphAxisColor)
-    Box(left, top, 1, bottom - top + 1, graphAxisColor)
-    Box(right, top, 1, bottom - top + 1, graphAxisColor)
-    Box(left, bottom, right - left + 1, 1, graphAxisColor)
-    DrawingMode(#PB_2DDrawing_Transparent)
-    FrontColor(graphTextColor)
-    DrawText(UiDpiScaleX(6), top - (labelHeight / 2), StrD(maxPercent, 0) + "%")
-    DrawText(UiDpiScaleX(8), bottom - (labelHeight / 2), StrD(minPercent, 0) + "%")
-    FrontColor(RGB(0, 96, 190))
-    LineXY(left + UiDpiScaleX(78), legendLineY, left + UiDpiScaleX(108), legendLineY)
-    LineXY(left + UiDpiScaleX(78), legendLineY + UiDpiScaleY(1), left + UiDpiScaleX(108), legendLineY + UiDpiScaleY(1))
-    DrawText(left + UiDpiScaleX(114), legendY, "normal")
-    FrontColor(RGB(0, 140, 72))
-    LineXY(left + UiDpiScaleX(218), legendLineY, left + UiDpiScaleX(248), legendLineY)
-    LineXY(left + UiDpiScaleX(218), legendLineY + UiDpiScaleY(1), left + UiDpiScaleX(248), legendLineY + UiDpiScaleY(1))
-    DrawText(left + UiDpiScaleX(254), legendY, "Energy Saver")
-    FrontColor(RGB(245, 132, 0))
-    LineXY(left + UiDpiScaleX(398), legendLineY, left + UiDpiScaleX(428), legendLineY)
-    LineXY(left + UiDpiScaleX(398), legendLineY + UiDpiScaleY(1), left + UiDpiScaleX(428), legendLineY + UiDpiScaleY(1))
-    DrawText(left + UiDpiScaleX(434), legendY, "offline/discontinued")
-    If gSettings\BatteryGraphShowMarkers
-      FrontColor(RGB(112, 42, 42))
-      legendTextY = legendY + labelHeight + UiDpiScaleY(4)
-      legendX = left
-      DrawText(legendX, legendTextY, "Marks:")
-      legendX + TextWidth("Marks:") + UiDpiScaleX(8)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "Z")
-      legendX + TextWidth("Z") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "sleep")
-      legendX + TextWidth("sleep") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "H")
-      legendX + TextWidth("H") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "hib")
-      legendX + TextWidth("hib") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "W")
-      legendX + TextWidth("W") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "wake")
-      legendX + TextWidth("wake") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "S")
-      legendX + TextWidth("S") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "shut")
-      legendX + TextWidth("shut") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "P")
-      legendX + TextWidth("P") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "start")
-      legendX + TextWidth("start") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "!")
-      legendX + TextWidth("!") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "bad")
-      legendX + TextWidth("bad") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "0")
-      legendX + TextWidth("0") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "offline")
-      legendX + TextWidth("offline") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "1")
-      legendX + TextWidth("1") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "online")
-      legendX + TextWidth("online") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "E")
-      legendX + TextWidth("E") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "saver")
-      legendX + TextWidth("saver") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "N")
-      legendX + TextWidth("N") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "normal")
-    EndIf
-    FrontColor(RGB(0, 0, 0))
-    tick = firstHour
-    While tick <= endTime
-      x = left + ((tick - startTime) * xScale)
-      If x >= left And x <= right
-        If graphWindowSeconds <= 86400 Or Val(FormatDate("%hh", tick)) % 4 = 0
-          label$ = FormatDate("%hh", tick)
-          If FormatDate("%hh", tick) = "00"
-            FrontColor(graphTextColor)
-          Else
-            FrontColor(graphSubtleTextColor)
-          EndIf
-          DrawText(x - (TextWidth(label$) / 2), bottom + UiDpiScaleY(6), label$)
-        EndIf
-      EndIf
-      tick = AddDate(tick, #PB_Date_Hour, 1)
-    Wend
-    DrawingMode(#PB_2DDrawing_Default)
-    ; Draw PC power-event markers before the battery line so the line remains
-    ; visible over the marker.
-    i = 0
-    While i < gBatteryEventCount
-      If gBatteryEvents(i)\Timestamp >= startTime And gBatteryEvents(i)\Timestamp <= endTime
-        eventX = left + ((gBatteryEvents(i)\Timestamp - startTime) * xScale)
-        FrontColor(RGB(190, 35, 35))
-        LineXY(eventX, top, eventX, bottom)
-        i + 1
-      Else
-        i + 1
-      EndIf
-    Wend
-    ; Draw color-change markers as one-pixel raster lines behind the battery
-    ; stroke. This keeps them visible without making the graph line look fat.
-    If gBatteryGraphCount > 1
-      previousSegmentKind = -1
-      lastMarkerX = -99999
-      lastMarkerColor = -1
-      For i = 1 To gBatteryGraphCount - 1
-        If BatteryGraphSegmentVisible(i, startTime, endTime) = #False
-          Continue
-        EndIf
-        segmentStart = gBatteryGraph(i - 1)\Timestamp
-        segmentEnd = gBatteryGraph(i)\Timestamp
-        flatSegment = BatteryGraphOfflineGap(gBatteryGraph(i - 1)\Timestamp, gBatteryGraph(i)\Timestamp)
-        If flatSegment
-          segmentKind = 2
-          markerColor = RGB(245, 132, 0)
-        ElseIf gBatteryGraph(i - 1)\EnergySaverOn Or gBatteryGraph(i)\EnergySaverOn
-          segmentKind = 1
-          markerColor = RGB(0, 140, 72)
-        Else
-          segmentKind = 0
-          markerColor = RGB(0, 96, 190)
-        EndIf
-        If previousSegmentKind >= 0 And segmentKind <> previousSegmentKind
-          transitionTime = segmentStart
-          If transitionTime < startTime : transitionTime = startTime : EndIf
-          If transitionTime > endTime : transitionTime = endTime : EndIf
-          x = Round(left + ((transitionTime - startTime) * xScale), #PB_Round_Nearest)
-          If x >= left And x <= right And (markerColor <> lastMarkerColor Or Abs(x - lastMarkerX) > UiDpiScaleX(6))
-            FrontColor(markerColor)
-            LineXY(x, top + UiDpiScaleY(1), x, bottom - UiDpiScaleY(1))
-            lastMarkerX = x
-            lastMarkerColor = markerColor
-          EndIf
-        EndIf
-        If flatSegment = #False And gBatteryGraph(i - 1)\EnergySaverOn <> gBatteryGraph(i)\EnergySaverOn And segmentEnd >= startTime And segmentEnd <= endTime And (i + 1 >= gBatteryGraphCount Or BatteryGraphOfflineGap(gBatteryGraph(i)\Timestamp, gBatteryGraph(i + 1)\Timestamp) = #False)
-          x = Round(left + ((segmentEnd - startTime) * xScale), #PB_Round_Nearest)
-          If gBatteryGraph(i)\EnergySaverOn
-            markerColor = RGB(0, 140, 72)
-            shortLabel$ = "E"
-          Else
-            markerColor = RGB(0, 96, 190)
-            shortLabel$ = "N"
-          EndIf
-          If x >= left And x <= right And (markerColor <> lastMarkerColor Or Abs(x - lastMarkerX) > UiDpiScaleX(6))
-            FrontColor(markerColor)
-            LineXY(x, top + UiDpiScaleY(1), x, bottom - UiDpiScaleY(1))
-            lastMarkerX = x
-            lastMarkerColor = markerColor
-          EndIf
-        EndIf
-        previousSegmentKind = segmentKind
-      Next
-    EndIf
-    StopDrawing()
-  EndIf
-  If gBatteryGraphCount > 1
-    If StartVectorDrawing(ImageVectorOutput(buffer))
-      For i = 1 To gBatteryGraphCount - 1
-        If BatteryGraphSegmentVisible(i, startTime, endTime) = #False
-          Continue
-        EndIf
-        segmentStart = gBatteryGraph(i - 1)\Timestamp
-        segmentEnd = gBatteryGraph(i)\Timestamp
-        drawStart = segmentStart
-        If drawStart < startTime : drawStart = startTime : EndIf
-        drawEnd = segmentEnd
-        If drawEnd > endTime : drawEnd = endTime : EndIf
-        If drawEnd < drawStart
-          Continue
-        EndIf
-        pathX1 = left + ((drawStart - startTime) * xScale)
-        pathX2 = left + ((drawEnd - startTime) * xScale)
-        ; Orange means the app had no continuous measurements. Hold the last
-        ; known percent flat, then jump at the next observed sample instead of
-        ; inventing a charge/discharge slope while the PC was off.
-        flatSegment = BatteryGraphOfflineGap(gBatteryGraph(i - 1)\Timestamp, gBatteryGraph(i)\Timestamp)
-        If flatSegment
-          percent = gBatteryGraph(i - 1)\Percent
-          If percent < minPercent : percent = minPercent : EndIf
-          If percent > maxPercent : percent = maxPercent : EndIf
-          pathY1 = plotBottom - (plotHeight * (percent - minPercent) / span)
-          pathY2 = pathY1
-          segmentKind = 2
-          VectorSourceColor(RGBA(245, 132, 0, 255))
-        Else
-          percent = BatteryGraphSegmentPercentAt(i, drawStart)
-          If percent < minPercent : percent = minPercent : EndIf
-          If percent > maxPercent : percent = maxPercent : EndIf
-          pathY1 = plotBottom - (plotHeight * (percent - minPercent) / span)
-          percent = BatteryGraphSegmentPercentAt(i, drawEnd)
-          If percent < minPercent : percent = minPercent : EndIf
-          If percent > maxPercent : percent = maxPercent : EndIf
-          pathY2 = plotBottom - (plotHeight * (percent - minPercent) / span)
-          If gBatteryGraph(i - 1)\EnergySaverOn Or gBatteryGraph(i)\EnergySaverOn
-            segmentKind = 1
-            VectorSourceColor(RGBA(0, 140, 72, 255))
-          Else
-            segmentKind = 0
-            VectorSourceColor(RGBA(0, 96, 190, 255))
-          EndIf
-        EndIf
-        MovePathCursor(pathX1, pathY1)
-        AddPathLine(pathX2, pathY2)
-        If flatSegment And segmentEnd >= startTime And segmentEnd <= endTime
-          percent = gBatteryGraph(i)\Percent
-          If percent < minPercent : percent = minPercent : EndIf
-          If percent > maxPercent : percent = maxPercent : EndIf
-          pathYJump = plotBottom - (plotHeight * (percent - minPercent) / span)
-          AddPathLine(pathX2, pathYJump)
-        EndIf
-        StrokePath(2.4 * UiDpiStrokeScale(), #PB_Path_RoundEnd | #PB_Path_RoundCorner)
-        previousSegmentKind = segmentKind
-        visibleCount + 1
-      Next
-      StopVectorDrawing()
-    EndIf
-  EndIf
-  If visibleCount = 0 And gBatteryGraphCount > 0
-    If StartDrawing(ImageOutput(buffer))
-      DrawingMode(#PB_2DDrawing_Default)
-      For i = 0 To gBatteryGraphCount - 1
-        If gBatteryGraph(i)\Timestamp >= startTime And gBatteryGraph(i)\Timestamp <= endTime
-          x = Round(left + ((gBatteryGraph(i)\Timestamp - startTime) * xScale), #PB_Round_Nearest)
-          percent = gBatteryGraph(i)\Percent
-          If percent < minPercent : percent = minPercent : EndIf
-          If percent > maxPercent : percent = maxPercent : EndIf
-          y1 = Round(plotBottom - (plotHeight * (percent - minPercent) / span), #PB_Round_Nearest)
-          If gBatteryGraph(i)\EnergySaverOn
-            Circle(x, y1, UiDpiScaleX(2), RGB(0, 140, 72))
-          Else
-            Circle(x, y1, UiDpiScaleX(2), RGB(0, 96, 190))
-          EndIf
-          visiblePointCount + 1
-        EndIf
-      Next
-      StopDrawing()
-    EndIf
-  EndIf
-  If visibleCount > 0
-    If StartDrawing(ImageOutput(buffer))
-      FrontColor(graphAxisColor)
-      Box(left, top, right - left + 1, 1, graphAxisColor)
-      Box(left, top, 1, bottom - top + 1, graphAxisColor)
-      Box(right, top, 1, bottom - top + 1, graphAxisColor)
-      Box(left, bottom, right - left + 1, 1, graphAxisColor)
-      StopDrawing()
-    EndIf
-  EndIf
-  If gSettings\BatteryGraphShowMarkers
-    If StartDrawing(ImageOutput(buffer))
-    If gFontUi : DrawingFont(FontID(gFontUi)) : EndIf
-    ; Marker letters are drawn last as white text over a black offset shadow so
-    ; the battery line, grid, and marker strokes never cut through identifiers.
-    labelColumnCount = 0
-    For occupiedIndex = 0 To 127
-      labelColumnX(occupiedIndex) = 0
-      labelColumnNextSlot(occupiedIndex) = 0
-    Next
-    DrawingMode(#PB_2DDrawing_Transparent)
-    If gBatteryGraphCount > 1
-      previousSegmentKind = -1
-      lastMarkerX = -99999
-      lastMarkerColor = -1
-      For i = 1 To gBatteryGraphCount - 1
-        If BatteryGraphSegmentVisible(i, startTime, endTime) = #False
-          Continue
-        EndIf
-        segmentStart = gBatteryGraph(i - 1)\Timestamp
-        segmentEnd = gBatteryGraph(i)\Timestamp
-        flatSegment = BatteryGraphOfflineGap(gBatteryGraph(i - 1)\Timestamp, gBatteryGraph(i)\Timestamp)
-        If flatSegment
-          segmentKind = 2
-          markerColor = RGB(176, 78, 0)
-        ElseIf gBatteryGraph(i - 1)\EnergySaverOn Or gBatteryGraph(i)\EnergySaverOn
-          segmentKind = 1
-          markerColor = RGB(0, 78, 42)
-        Else
-          segmentKind = 0
-          markerColor = RGB(0, 55, 125)
-        EndIf
-        If previousSegmentKind >= 0 And segmentKind = 2 And segmentKind <> previousSegmentKind
-          transitionTime = segmentStart
-          If transitionTime < startTime : transitionTime = startTime : EndIf
-          If transitionTime > endTime : transitionTime = endTime : EndIf
-          x = Round(left + ((transitionTime - startTime) * xScale), #PB_Round_Nearest)
-          If x >= left And x <= right And (markerColor <> lastMarkerColor Or Abs(x - lastMarkerX) > UiDpiScaleX(6))
-            FrontColor(markerColor)
-            DrawStackedBatteryMarkerLabel(x, "0")
-            If BatteryIntervalHasSleepHibernateBreak(segmentStart, segmentEnd) And BatteryIntervalHasSleepHibernateMarkerNearX(segmentStart, segmentEnd, x, startTime, left, xScale, UiDpiScaleX(10)) = #False
-              FrontColor(RGB(82, 12, 12))
-              DrawStackedBatteryMarkerLabel(x, "Z")
-            EndIf
-            lastMarkerX = x
-            lastMarkerColor = markerColor
-          EndIf
-        EndIf
-        previousSegmentKind = segmentKind
-      Next
-    EndIf
-    i = 0
-    While i < gBatteryEventCount
-      If gBatteryEvents(i)\Timestamp >= startTime And gBatteryEvents(i)\Timestamp <= endTime
-        eventX = left + ((gBatteryEvents(i)\Timestamp - startTime) * xScale)
-        shortLabel$ = BatteryEventShortName(gBatteryEvents(i)\Name)
-        If BatteryEventIsSleepHibernate(gBatteryEvents(i)\Name)
-          shortLabel$ = "H"
-        EndIf
-        FrontColor(RGB(82, 12, 12))
-        DrawStackedBatteryMarkerLabel(eventX, shortLabel$)
-      EndIf
-      i + 1
-    Wend
-    If gBatteryGraphCount > 1
-      previousSegmentKind = -1
-      lastMarkerX = -99999
-      lastMarkerColor = -1
-      For i = 1 To gBatteryGraphCount - 1
-        If BatteryGraphSegmentVisible(i, startTime, endTime) = #False
-          Continue
-        EndIf
-        segmentStart = gBatteryGraph(i - 1)\Timestamp
-        segmentEnd = gBatteryGraph(i)\Timestamp
-        flatSegment = BatteryGraphOfflineGap(gBatteryGraph(i - 1)\Timestamp, gBatteryGraph(i)\Timestamp)
-        If flatSegment
-          segmentKind = 2
-          markerColor = RGB(176, 78, 0)
-        ElseIf gBatteryGraph(i - 1)\EnergySaverOn Or gBatteryGraph(i)\EnergySaverOn
-          segmentKind = 1
-          markerColor = RGB(0, 78, 42)
-        Else
-          segmentKind = 0
-          markerColor = RGB(0, 55, 125)
-        EndIf
-        If previousSegmentKind >= 0 And segmentKind <> previousSegmentKind
-          transitionTime = segmentStart
-          If transitionTime < startTime : transitionTime = startTime : EndIf
-          If transitionTime > endTime : transitionTime = endTime : EndIf
-          x = Round(left + ((transitionTime - startTime) * xScale), #PB_Round_Nearest)
-          If x >= left And x <= right And (markerColor <> lastMarkerColor Or Abs(x - lastMarkerX) > UiDpiScaleX(6))
-            If segmentKind = 2
-              ; Offline-start markers are drawn in an earlier pass so real
-              ; events on the same line stack under the 0 marker.
-            Else
-              If previousSegmentKind = 2
-                FrontColor(RGB(176, 78, 0))
-                DrawStackedBatteryMarkerLabel(x, "1")
-              EndIf
-              If segmentKind = 1
-                shortLabel$ = "E"
-              Else
-                shortLabel$ = "N"
-              EndIf
-              FrontColor(markerColor)
-              DrawStackedBatteryMarkerLabel(x, shortLabel$)
-            EndIf
-            lastMarkerX = x
-            lastMarkerColor = markerColor
-          EndIf
-        EndIf
-        If flatSegment = #False And gBatteryGraph(i - 1)\EnergySaverOn <> gBatteryGraph(i)\EnergySaverOn And segmentEnd >= startTime And segmentEnd <= endTime And (i + 1 >= gBatteryGraphCount Or BatteryGraphOfflineGap(gBatteryGraph(i)\Timestamp, gBatteryGraph(i + 1)\Timestamp) = #False)
-          x = Round(left + ((segmentEnd - startTime) * xScale), #PB_Round_Nearest)
-          If gBatteryGraph(i)\EnergySaverOn
-            markerColor = RGB(0, 78, 42)
-            shortLabel$ = "E"
-          Else
-            markerColor = RGB(0, 55, 125)
-            shortLabel$ = "N"
-          EndIf
-          If x >= left And x <= right And (markerColor <> lastMarkerColor Or Abs(x - lastMarkerX) > UiDpiScaleX(6))
-            FrontColor(markerColor)
-            DrawStackedBatteryMarkerLabel(x, shortLabel$)
-            lastMarkerX = x
-            lastMarkerColor = markerColor
-          EndIf
-        EndIf
-        previousSegmentKind = segmentKind
-      Next
-    EndIf
-      StopDrawing()
-    EndIf
-  EndIf
-  If gBatteryGraphCount = 0 Or (visibleCount = 0 And visiblePointCount = 0)
-    If StartDrawing(ImageOutput(buffer))
-      If gFontUi : DrawingFont(FontID(gFontUi)) : EndIf
-      DrawingMode(#PB_2DDrawing_Transparent)
-      FrontColor(graphSubtleTextColor)
-      DrawText(left + UiDpiScaleX(12), top + UiDpiScaleY(46), "Waiting for battery samples")
-      StopDrawing()
-    EndIf
-  EndIf
-  If StartDrawing(CanvasOutput(#GadgetBatteryGraph))
-    DrawImage(ImageID(buffer), 0, 0)
-    StopDrawing()
-  EndIf
-  FreeImage(buffer)
-EndProcedure
+XIncludeFile "PowerPilot_DisplayAndGraph.pb"
 
 Procedure.s WrapTooltipLine(line$, maxColumn.i)
   Protected result$
@@ -11293,7 +8083,7 @@ Procedure ApplyToolTips()
   If enabled
     SetTip(#GadgetPanel, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
     SetTip(#GadgetDarkTabBar, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
-    SetTip(gIntroOverview, "Use the Windows power mode slider. PowerPilot follows it with Maximum, Balanced, or Battery.")
+    SetTip(gIntroOverview, "Use Windows power mode. With Use PowerPilot plans on, it activates Maximum, Balanced, or Battery.")
     SetTip(gFrameProcessor, "Concise CPU, graphics, and display summary.")
     SetTip(#GadgetCpuInfo, "Local CPU identity, core count, and memory.")
     SetTip(#GadgetOverviewDisplay, "Current screen state, laptop brightness when known, and Energy Saver brightness policy.")
@@ -11310,31 +8100,38 @@ Procedure ApplyToolTips()
     SetTip(#GadgetOverviewPowerPilot, "Read/log cadence, estimated app use, and Energy Saver policy.")
     SetTip(#GadgetAutoStart, "Start PowerPilot with Windows in the tray.")
     SetTip(#GadgetKeepSettings, "Keep PowerPilot settings and edited plans during reinstall or update.")
+    SetTip(#GadgetKeepScreenAwake, "Keep the display awake while checked. PowerPilot asks Windows to prevent dim/off and nudges only near the current display timeout.")
     SetTip(#GadgetThemeMode, "Use the Windows app theme, or force PowerPilot light or dark.")
-    SetTip(#GadgetThrottleMaintenance, "In efficiency mode, ask Windows to slow safe background maintenance.")
+    SetTip(#GadgetThrottleMaintenance, "Ask Windows to slow safe background maintenance. On PowerPilot Battery with Energy Saver on, also auto-throttle background processes using more than 1% CPU.")
     SetTip(#GadgetDeepIdleSaver, "In tray mode, reduce hidden refresh work and tune the Battery plan for deeper idle.")
-    SetTip(#GadgetEnergySaverMode, "How Energy Saver is set on PowerPilot plans.")
+    SetTip(#GadgetEnergySaverMode, "Follow Windows copies the saved normal plan; Automatic threshold uses PowerPilot's percent; Battery plan always forces the Battery plan.")
     SetTip(#GadgetEnergySaverThreshold, "Battery percent where Windows Energy Saver turns on in Automatic threshold mode.")
     SetTip(#GadgetEnergySaverBrightnessEnabled, "When checked, PowerPilot writes the Windows Energy Saver brightness scale. When unchecked, brightness is untouched.")
     SetTip(#GadgetEnergySaverBrightness, "Brightness scale Windows applies while Energy Saver is active when Brightness is checked.")
+    SetTip(#GadgetBatteryFollowWindowsLevels, "Copy low, reserve, and critical battery levels from the saved normal Windows plan.")
     SetTip(#GadgetBatteryLowWarningPercent, "Windows low-battery warning level for PowerPilot plans.")
     SetTip(#GadgetBatteryReservePercent, "Windows reserve-battery warning level for PowerPilot plans. Windows does not expose a separate reserve action.")
-    SetTip(#GadgetBatteryLowAction, "Windows action at the low-battery level for PowerPilot plans.")
+    SetTip(#GadgetBatteryLowAction, "Windows action at the low-battery level. Follow Windows copies the saved normal Windows plan action.")
     SetTip(#GadgetBatteryCriticalPercent, "Windows critical-battery level for PowerPilot plans.")
-    SetTip(#GadgetBatteryCriticalAction, "Windows action at the critical-battery level for PowerPilot plans.")
+    SetTip(#GadgetBatteryCriticalAction, "Windows action at the critical-battery level. Follow Windows copies the saved normal Windows plan action.")
     SetTip(#GadgetRestoreNormalPlanOnExit, "On exit, restore the last normal Windows plan when a PowerPilot plan is active.")
     SetTip(#GadgetBatterySaverSummary, "Current Battery Saver control summary.")
     SetTip(#GadgetShowToolTips, "Show or hide these hover explanations.")
 
-    SetTip(gIntroPlans, "Edit plan behavior. Windows power mode still chooses the active plan.")
+    SetTip(gIntroPlans, "Choose whether Windows power mode activates PowerPilot plans or leaves standard Windows plans active.")
+    SetTip(#GadgetPlanFollowBusy, "Replaces the checkbox while PowerPilot is refreshing or activating plans.")
+    SetTip(#GadgetUsePowerPilotPlans, "Checked: Windows power mode activates PowerPilot plans and keeps current display brightness during plan switches. Unchecked: leave standard Windows plans active.")
     SetTip(gFrameManagedPlans, "The plans PowerPilot owns: Maximum, Balanced, and Battery.")
-    SetTip(#GadgetPlanList, "Select a plan to edit its processor settings.")
+    SetTip(#GadgetPlanListHeaderPlan, "Static plan-list column header.")
+    SetTip(#GadgetPlanListHeaderInstalled, "Static plan-list column header.")
+    SetTip(#GadgetPlanListHeaderPurpose, "Static plan-list column header.")
+    SetTip(#GadgetPlanList, "The active PowerPilot plan is selected when one is actually in use. Select a row to edit that plan.")
     SetTip(gFramePlanSettings, "CPU behavior for the selected plan.")
     SetTip(#GadgetPlanSummary, "Short note for the selected plan.")
     SetTip(#GadgetPlanAcEpp, "Plugged-in energy preference. 0 means fastest response; 100 means strongest efficiency preference.")
     SetTip(#GadgetPlanDcEpp, "Battery energy preference. Higher numbers usually save more power with slower boost response.")
-    SetTip(#GadgetPlanAcBoost, "Plugged-in CPU boost. Disabled saves power; Aggressive responds fastest.")
-    SetTip(#GadgetPlanDcBoost, "Battery CPU boost. Disabled is usually best for battery life.")
+    SetTip(#GadgetPlanAcBoost, "Plugged-in CPU boost mode. Efficient modes reduce burst power; Aggressive responds fastest.")
+    SetTip(#GadgetPlanDcBoost, "Battery CPU boost mode. Disabled saves the most power; efficient modes allow restrained bursts.")
     SetTip(#GadgetPlanAcState, "Plugged-in maximum CPU state. 100 allows full CPU speed.")
     SetTip(#GadgetPlanDcState, "Battery maximum CPU state. Lower values can reduce heat and battery drain.")
     SetTip(#GadgetPlanAcFreq, "Plugged-in CPU MHz cap. 0 means no explicit cap.")
@@ -11365,10 +8162,10 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatteryGraphHours, "Choose a fixed history window, or Max for the retained 168-hour window.")
     SetTip(#GadgetBatteryGraphShowMarkers, "Show or hide marker letters and the marker-letter legend on the battery graph.")
     SetTip(#GadgetBatteryGraph, "Battery history. Blue is normal, green Energy Saver, orange offline, red power events.")
-    SetTip(gFrameBatterySettings, "Battery read cadence, log cadence, and estimate settings.")
+    SetTip(gFrameBatterySettings, "Detailed battery reads feed graph, log, watts, mWh, and estimates. Cheap Windows status checks catch plug and charge changes between reads.")
     SetTip(#GadgetBatteryLogEnabled, "Turn retained battery sample logging on or off.")
-    SetTip(#GadgetBatteryLogMinutes, "Minutes between saved log rows when Log samples is checked.")
-    SetTip(#GadgetBatteryRefreshSeconds, "Seconds between live battery reads while the window is open. Tray mode slows down to reduce background wakeups.")
+    SetTip(#GadgetBatteryLogMinutes, "Minutes between saved log rows when Log samples is checked. Hidden deep-idle mode writes on the next 5-minute wake.")
+    SetTip(#GadgetBatteryRefreshSeconds, "Seconds between detailed battery reads while the window is open. 60s is the quiet default; tray mode backs off to about 5 minutes.")
     SetTip(#GadgetBatteryMinPercent, "Percent treated as empty for PowerPilot time estimates.")
     SetTip(#GadgetBatteryMaxPercent, "Percent treated as full for graph range, charging target, and full-run runtime estimates.")
     SetTip(#GadgetBatteryLimiterEnabled, "When checked, use the laptop charge limit as the full point.")
@@ -11376,7 +8173,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatterySmoothingMinutes, "How much recent battery history is averaged. Longer is calmer; shorter reacts faster.")
     SetTip(#GadgetBatteryStartupDrain, "Temporary percent-per-hour estimate used right after startup until fresh samples are available.")
     SetTip(#GadgetBatteryStatsReset, "Clear retained battery log rows, graph history, and current estimate learning.")
-    SetTip(#GadgetBatteryLogPreview, "Retained battery, screen, power event, and app rows.")
+    SetTip(#GadgetBatteryLogPreview, "Retained CSV rows: battery samples plus power-event, app, screen, Energy Saver, and Battery Test markers.")
     SetTip(#GadgetBatteryLogCopyRow, "Copy selected log rows to the clipboard. If none are selected, copy the newest visible row.")
     SetTip(#GadgetBatteryLogCopyAll, "Copy the full retained battery CSV log to the clipboard.")
     SetTip(#GadgetBatterySessionSummary, "Latest PC power event PowerPilot saw, such as sleep, wake, startup, or shutdown.")
@@ -11388,10 +8185,18 @@ Procedure ApplyToolTips()
     SetTip(#GadgetPowerUseStatus, "Shows which Windows battery data path is being used.")
     SetTip(#GadgetPowerUseInterpretation, "How to read estimated mW and full-to-empty seconds.")
     SetTip(#GadgetPowerUseIdleChecklist, "Checks for unexpected idle battery use.")
+    SetTip(#GadgetProcessHandlingButton, "Open live process handling. Approve the one-time UAC prompt to manage protected processes while the window is open.")
+    SetTip(#GadgetProcessHandlingList, "User slow and Keep off are the only clickable checkbox columns. Checkbox changes use the temporary elevated helper when needed.")
+    SetTip(#GadgetProcessHandlingSpinner, "Sampling process CPU use.")
+    SetTip(#GadgetProcessHandlingRefresh, "Take a fresh short CPU sample.")
+    SetTip(#GadgetProcessHandlingClose, "Close process handling.")
     SetTip(#GadgetBatteryTestMode, "What Battery Test is doing now: monitor, manual test, calibration, vendor calibration, charge recovery, or complete.")
     SetTip(#GadgetBatteryTestPhase, "Current live phase from Windows battery state.")
     SetTip(#GadgetBatteryTestElapsed, "Elapsed time since the current test log started.")
-    SetTip(#GadgetBatteryTestStart, "Start a report for an unplug discharge test, then track charge recovery when you plug in again.")
+    SetTip(#GadgetBatteryTestStart, "Start an unplug-only discharge test. Plugging in stops and resets it.")
+    SetTip(#GadgetBatteryCompareTest, "Start the unplugged plan comparison using the settle and record minutes shown here. Current total: " + Str(BatteryCompareTotalMinutes()) + " minutes. The screen stays on at the starting brightness; changing brightness or plugging in stops the run.")
+    SetTip(#GadgetBatteryCompareIdleMinutes, "Minutes to let each plan settle before measuring. 5 minutes is a good quick-check default; use longer if the laptop is slow to stabilize.")
+    SetTip(#GadgetBatteryCompareMeasureMinutes, "Minutes to record each plan after settling. 10 minutes is a good everyday default; use longer for small watt differences.")
     SetTip(#GadgetBatteryTestLenovo, "Watch a laptop calibration workflow. PowerPilot cannot command firmware; it verifies the phases Windows reports.")
     SetTip(#GadgetBatteryTestEnd, "End the current battery test log and freeze the summary.")
     SetTip(#GadgetBatteryTestCopy, "Copy the current battery test report to the clipboard.")
@@ -11402,6 +8207,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatteryTestEstimate, "Current estimated time to empty or configured full target.")
     SetTip(#GadgetBatteryTestGuide, "The next action PowerPilot expects for the current workflow.")
     SetTip(#GadgetBatteryTestSummary, "Short on-screen summary. Copy report includes the full detailed report.")
+    SetTip(#GadgetBatteryCompareCancel, "Cancel the running plan comparison and restore the previous plan-follow setting.")
     SetTip(#GadgetBatteryLoadStatus, "Current CPU load target used to drain the battery faster during a test.")
     SetTip(#GadgetBatteryLoadStep, "Increase PowerPilot's CPU load target by 25%, up to 100%.")
     SetTip(#GadgetBatteryLoadStop, "Stop the CPU load helper immediately.")
@@ -11426,7 +8232,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetLogShowPower, "Show or hide the battery watts column.")
     SetTip(#GadgetLogShowScreen, "Show or hide the screen on, dim, or off event column.")
     SetTip(#GadgetLogShowBrightness, "Show or hide the laptop brightness percent column.")
-    SetTip(#GadgetLogShowEvents, "Show or hide event rows such as screen, sleep, wake, startup, and app status.")
+    SetTip(#GadgetLogShowEvents, "Show or hide non-sample marker rows: power events, app status, screen state, Energy Saver, and Battery Test.")
     SetTip(#GadgetSettingsExport, "Save PowerPilot settings to an INI file.")
     SetTip(#GadgetSettingsImport, "Restore PowerPilot settings from an exported INI file.")
     SetTip(#GadgetHideToTray, "Hide PowerPilot to the tray while it continues following Windows power mode.")
@@ -11451,12 +8257,14 @@ Procedure ApplyToolTips()
     SetTip(#GadgetOverviewPowerPilot, "")
     SetTip(#GadgetAutoStart, "")
     SetTip(#GadgetKeepSettings, "")
+    SetTip(#GadgetKeepScreenAwake, "")
     SetTip(#GadgetThrottleMaintenance, "")
     SetTip(#GadgetDeepIdleSaver, "")
     SetTip(#GadgetEnergySaverMode, "")
     SetTip(#GadgetEnergySaverThreshold, "")
     SetTip(#GadgetEnergySaverBrightnessEnabled, "")
     SetTip(#GadgetEnergySaverBrightness, "")
+    SetTip(#GadgetBatteryFollowWindowsLevels, "")
     SetTip(#GadgetBatteryLowWarningPercent, "")
     SetTip(#GadgetBatteryReservePercent, "")
     SetTip(#GadgetBatteryLowAction, "")
@@ -11466,7 +8274,12 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatterySaverSummary, "")
     SetTip(#GadgetThemeMode, "")
     SetTip(gIntroPlans, "")
+    SetTip(#GadgetPlanFollowBusy, "")
+    SetTip(#GadgetUsePowerPilotPlans, "")
     SetTip(gFrameManagedPlans, "")
+    SetTip(#GadgetPlanListHeaderPlan, "")
+    SetTip(#GadgetPlanListHeaderInstalled, "")
+    SetTip(#GadgetPlanListHeaderPurpose, "")
     SetTip(#GadgetPlanList, "")
     SetTip(gFramePlanSettings, "")
     SetTip(#GadgetPlanSummary, "")
@@ -11527,10 +8340,18 @@ Procedure ApplyToolTips()
     SetTip(#GadgetPowerUseStatus, "")
     SetTip(#GadgetPowerUseInterpretation, "")
     SetTip(#GadgetPowerUseIdleChecklist, "")
+    SetTip(#GadgetProcessHandlingButton, "")
+    SetTip(#GadgetProcessHandlingList, "")
+    SetTip(#GadgetProcessHandlingSpinner, "")
+    SetTip(#GadgetProcessHandlingRefresh, "")
+    SetTip(#GadgetProcessHandlingClose, "")
     SetTip(#GadgetBatteryTestMode, "")
     SetTip(#GadgetBatteryTestPhase, "")
     SetTip(#GadgetBatteryTestElapsed, "")
     SetTip(#GadgetBatteryTestStart, "")
+    SetTip(#GadgetBatteryCompareTest, "")
+    SetTip(#GadgetBatteryCompareIdleMinutes, "")
+    SetTip(#GadgetBatteryCompareMeasureMinutes, "")
     SetTip(#GadgetBatteryTestLenovo, "")
     SetTip(#GadgetBatteryTestEnd, "")
     SetTip(#GadgetBatteryTestCopy, "")
@@ -11541,6 +8362,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatteryTestEstimate, "")
     SetTip(#GadgetBatteryTestGuide, "")
     SetTip(#GadgetBatteryTestSummary, "")
+    SetTip(#GadgetBatteryCompareCancel, "")
     SetTip(#GadgetBatteryLoadStatus, "")
     SetTip(#GadgetBatteryLoadStep, "")
     SetTip(#GadgetBatteryLoadStop, "")
@@ -11614,8 +8436,9 @@ Procedure RefreshDisplay(force.i = #False)
   RefreshOverviewPanels()
 EndProcedure
 
-; Follow Windows power mode. External active plans become the new base for
-; PowerPilot's three managed plans; managed plans switch according to overlay.
+; Observe Windows power mode. In PowerPilot-plan mode, external active plans
+; become the base for managed plans and the overlay selects the target. In
+; standard Windows-plan mode, leave normal plans active.
 Procedure.i ApplyWindowsPowerFollow(force.i = #False)
   Protected activeGuid$ = GetActiveSchemeGuid()
   Protected activeName$
@@ -11631,6 +8454,15 @@ Procedure.i ApplyWindowsPowerFollow(force.i = #False)
       RememberNormalPowerPlan(activeGuid$, activeName$)
     EndIf
   EndIf
+
+  If gSettings\UsePowerPilotPlans = #False
+    applied = RestoreNormalPowerPlanForStandardFollow()
+    gMonitorInitialized = #True
+    gLastObservedActiveGuid$ = GetActiveSchemeGuid()
+    gLastObservedPowerModeGuid$ = powerModeGuid$
+    ProcedureReturn Bool(applied Or force)
+  EndIf
+
   targetPlan$ = TargetPlanForPowerModeGuid(powerModeGuid$)
   If targetPlan$ = ""
     targetPlan$ = TargetPlanForWindowsPlan(activeName$)
@@ -11685,12 +8517,21 @@ EndProcedure
 
 ; Timer task for power-mode following plus optional EcoQoS maintenance throttle.
 Procedure MonitorAutomaticPlans()
-  Protected powerModeGuid$ = GetWindowsPowerModeGuid()
-  Protected throttleEnabled.i = IsEfficiencyPowerMode(powerModeGuid$)
+  Protected powerModeGuid$
+  Protected throttleEnabled.i
+  If gPlanFollowBusy Or gPlanFollowWorker
+    ProcedureReturn
+  EndIf
+  powerModeGuid$ = GetWindowsPowerModeGuid()
+  throttleEnabled = IsEfficiencyPowerMode(powerModeGuid$)
   If ApplyWindowsPowerFollow(#False)
     RefreshPlanList(#True)
+    If gSettings\KeepScreenAwake
+      ApplyScreenAwakeRuntime(#False)
+    EndIf
   EndIf
   ApplyMaintenanceThrottling(throttleEnabled)
+  StartHighCpuBatterySaverThrottleScan(#False)
 EndProcedure
 
 ; Tray menu is intentionally tiny: open or exit.
@@ -11724,6 +8565,9 @@ EndProcedure
 Procedure.i DesiredRefreshInterval()
   If MainWindowVisible()
     If BatteryTestTabVisible()
+      If gBatteryTestWorkflow$ = "Plan comparison" And gBatteryCompareStage <> #BatteryCompareInactive And gBatteryCompareStage <> #BatteryCompareComplete
+        ProcedureReturn #RefreshVisibleMs
+      EndIf
       ProcedureReturn #RefreshBatteryTestTabMs
     EndIf
     ProcedureReturn #RefreshVisibleMs
@@ -11982,6 +8826,9 @@ Procedure ShutdownApp()
   ApplyPendingBatterySettings()
   CaptureBatteryLogColumnWidths(#False)
   StopBatteryCpuLoad(#False)
+  StopProcessEcoWorker()
+  gScreenAwakeActive = #False
+  SetPowerPilotExecutionState(#ES_CONTINUOUS)
   SaveSettings()
   RestoreNormalPowerPlanForExit()
   WriteBatteryAppEvent("PowerPilot exit")
@@ -12001,6 +8848,9 @@ Procedure ShutdownForUpdate()
   ApplyPendingBatterySettings()
   CaptureBatteryLogColumnWidths(#False)
   StopBatteryCpuLoad(#False)
+  StopProcessEcoWorker()
+  gScreenAwakeActive = #False
+  SetPowerPilotExecutionState(#ES_CONTINUOUS)
   SaveSettings()
   RestoreNormalPowerPlanForExit()
   WriteBatteryAppEvent("PowerPilot update close")
@@ -12056,15 +8906,33 @@ Procedure HandleAction(gadget.i)
     Case #GadgetPlanReset
       ResetSelectedPlan()
 
+    Case #GadgetUsePowerPilotPlans
+      SavePlanFollowModeFromGui()
+
     Case #GadgetThemeMode
       If GetGadgetState(#GadgetThemeMode) <> ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
         SaveThemeModeFromGui()
       EndIf
 
-    Case #GadgetAutoStart, #GadgetKeepSettings, #GadgetThrottleMaintenance, #GadgetDeepIdleSaver, #GadgetShowToolTips
-      SaveSettingsFromGui()
+    Case #GadgetAutoStart
+      SaveAutoStartModeFromGui()
 
-    Case #GadgetEnergySaverMode, #GadgetEnergySaverBrightnessEnabled
+    Case #GadgetKeepSettings
+      SaveKeepSettingsModeFromGui()
+
+    Case #GadgetKeepScreenAwake
+      SaveScreenAwakeModeFromGui()
+
+    Case #GadgetThrottleMaintenance
+      SaveThrottleModeFromGui()
+
+    Case #GadgetDeepIdleSaver
+      SaveDeepIdleModeFromGui()
+
+    Case #GadgetShowToolTips
+      SaveToolTipsModeFromGui()
+
+    Case #GadgetEnergySaverMode, #GadgetEnergySaverBrightnessEnabled, #GadgetBatteryFollowWindowsLevels
       UpdateDependentSettingControls()
       ScheduleBatterySettingsApply()
 
@@ -12086,6 +8954,12 @@ Procedure HandleAction(gadget.i)
       PowerPilotUseAverageMinutesFromGui(#True)
       SaveSettings()
       RefreshPowerPilotDrawDisplay()
+
+    Case #GadgetProcessHandlingButton
+      ShowProcessHandlingWindow()
+
+    Case #GadgetBatteryCompareIdleMinutes, #GadgetBatteryCompareMeasureMinutes
+      SaveBatteryCompareTimingFromGui()
 
     Case #GadgetBatteryStatsReset
       ResetBatteryStats()
@@ -12120,6 +8994,9 @@ Procedure HandleAction(gadget.i)
     Case #GadgetBatteryTestStart
       StartBatteryTestLog()
 
+    Case #GadgetBatteryCompareTest
+      StartBatteryCompareTest()
+
     Case #GadgetBatteryTestLenovo
       StartLenovoCalibrationReset()
 
@@ -12145,6 +9022,14 @@ Procedure HandleAction(gadget.i)
 
     Case #GadgetBatteryLoadTestMode
       SetBatteryDrainHelperTestMode(GetGadgetState(#GadgetBatteryLoadTestMode))
+
+    Case #GadgetBatteryCompareCancel
+      CancelBatteryCompareTest()
+
+    Case #GadgetThemedNoticeOk
+      If IsWindow(#WindowThemedNotice)
+        CloseWindow(#WindowThemedNotice)
+      EndIf
 
     Case #GadgetBatteryLoadStop
       StopBatteryCpuLoad()
@@ -12194,14 +9079,22 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
 
     Case #WM_CTLCOLOREDIT, #WM_CTLCOLORLISTBOX
       If gThemeDarkActive And gThemeFieldBackBrush
-        SetTextColor_(wParam, gThemeTextColor)
+        If lParam And IsWindowEnabled_(lParam) = #False
+          SetTextColor_(wParam, gThemeDisabledTextColor)
+        Else
+          SetTextColor_(wParam, gThemeTextColor)
+        EndIf
         SetBkColor_(wParam, gThemeFieldBackColor)
         ProcedureReturn gThemeFieldBackBrush
       EndIf
 
     Case #WM_CTLCOLORSTATIC, #WM_CTLCOLORBTN
       If gThemeDarkActive And gThemeBackBrush
-        SetTextColor_(wParam, gThemeTextColor)
+        If lParam And IsWindowEnabled_(lParam) = #False
+          SetTextColor_(wParam, gThemeDisabledTextColor)
+        Else
+          SetTextColor_(wParam, gThemeTextColor)
+        EndIf
         SetBkColor_(wParam, gThemeBackColor)
         ProcedureReturn gThemeBackBrush
       EndIf
@@ -12344,7 +9237,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   ; messages also go to the PowerPilot Log.
   AddGadgetItem(#GadgetPanel, -1, "Overview")
   BeginThemeTab()
-  gIntroOverview = TextGadget(#PB_Any, 18, 14, 700, 22, "PowerPilot follows Windows power mode, keeps battery policy aligned, and logs what changes.")
+  gIntroOverview = TextGadget(#PB_Any, 18, 14, 700, 22, "PowerPilot observes Windows power mode, keeps battery policy aligned, and logs what changes.")
   UseBoldFont(gIntroOverview)
   gFrameState = ThemedFrameGadget(18, 42, 700, 112, "Live State")
   activeLabel = TextGadget(#PB_Any, 34, 66, 92, 20, "Active plan:")
@@ -12370,52 +9263,63 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   displayHeader = TextGadget(#PB_Any, 492, 188, 210, 20, "Display")
   TextGadget(#GadgetOverviewDisplay, 492, 214, 210, 58, "Waiting for display data.")
   UseBoldFont(displayHeader)
-  gFrameOverviewBattery = ThemedFrameGadget(18, 298, 342, 126, "Battery Runtime")
-  TextGadget(#GadgetOverviewRuntime, 34, 322, 310, 86, "Waiting for battery data.")
-  gFrameStartup = ThemedFrameGadget(376, 298, 342, 126, "PowerPilot")
+  gFrameOverviewBattery = ThemedFrameGadget(18, 298, 342, 154, "Battery Runtime")
+  TextGadget(#GadgetOverviewRuntime, 34, 322, 310, 112, "Waiting for battery data.")
+  gFrameStartup = ThemedFrameGadget(376, 298, 342, 154, "PowerPilot")
   TextGadget(#GadgetOverviewPowerPilot, 394, 322, 308, 42, "Waiting for app data.")
   CheckBoxGadget(#GadgetAutoStart, 394, 372, 150, 20, "Start with Windows")
   CheckBoxGadget(#GadgetKeepSettings, 552, 372, 140, 20, "Keep settings")
   CheckBoxGadget(#GadgetShowToolTips, 394, 400, 130, 20, "Show tips")
-  TextGadget(#PB_Any, 552, 402, 48, 20, "Theme:")
-  ComboBoxGadget(#GadgetThemeMode, 604, 398, 88, 24)
+  CheckBoxGadget(#GadgetKeepScreenAwake, 552, 400, 144, 20, "Keep screen on")
+  TextGadget(#PB_Any, 394, 430, 48, 20, "Theme:")
+  ComboBoxGadget(#GadgetThemeMode, 446, 426, 96, 24)
 
   ; Plans tab: fixed three-plan editor. Manual plan activation is intentionally
   ; not exposed; Windows power mode decides which plan is active.
   CloseGadgetList()
   AddGadgetItem(#GadgetPanel, -1, "Plans")
   BeginThemeTab()
-  gIntroPlans = TextGadget(#PB_Any, 18, 14, 700, 22, "Edit plan behavior. Windows power mode still chooses the active plan.")
+  gIntroPlans = TextGadget(#PB_Any, 18, 14, 500, 22, "Choose PowerPilot plans or standard Windows plans.")
   UseBoldFont(gIntroPlans)
+  CheckBoxGadget(#GadgetUsePowerPilotPlans, 540, 14, 178, 22, "Use PowerPilot plans")
+  CanvasGadget(#GadgetPlanFollowBusy, 540, 14, 22, 22)
+  HideGadget(#GadgetPlanFollowBusy, #True)
   gFrameManagedPlans = ThemedFrameGadget(18, 40, 700, 134, "PowerPilot Plans")
-  ListIconGadget(#GadgetPlanList, 34, 62, 668, 96, "Plan", 176, #PB_ListIcon_FullRowSelect | #PB_ListIcon_AlwaysShowSelection)
+  TextGadget(#GadgetPlanListHeaderPlan, 38, 62, 172, 18, "Plan")
+  TextGadget(#GadgetPlanListHeaderInstalled, 210, 62, 78, 18, "Installed")
+  TextGadget(#GadgetPlanListHeaderPurpose, 288, 62, 414, 18, "Purpose")
+  UseBoldFont(#GadgetPlanListHeaderPlan)
+  UseBoldFont(#GadgetPlanListHeaderInstalled)
+  UseBoldFont(#GadgetPlanListHeaderPurpose)
+  ListIconGadget(#GadgetPlanList, 34, 82, 668, 78, "Plan", 176, #PB_ListIcon_FullRowSelect | #PB_ListIcon_AlwaysShowSelection)
   AddGadgetColumn(#GadgetPlanList, 1, "Installed", 70)
   AddGadgetColumn(#GadgetPlanList, 2, "Purpose", 395)
+  HidePlanListNativeHeader()
 
   gFramePlanSettings = ThemedFrameGadget(18, 190, 700, 216, "Plan Tuning")
-  TextGadget(#PB_Any, 34, 212, 64, 20, "Note:")
+  TextGadget(#GadgetPlanLabelNote, 34, 212, 64, 20, "Note:")
   StringGadget(#GadgetPlanSummary, 104, 208, 598, 22, "")
-  acHeader = TextGadget(#PB_Any, 154, 238, 110, 20, "Plugged in")
-  dcHeader = TextGadget(#PB_Any, 318, 238, 110, 20, "Battery")
-  UseBoldFont(acHeader)
-  UseBoldFont(dcHeader)
-  TextGadget(#PB_Any, 34, 262, 86, 20, "Energy:")
+  TextGadget(#GadgetPlanHeaderAc, 154, 238, 110, 20, "Plugged in")
+  TextGadget(#GadgetPlanHeaderDc, 318, 238, 110, 20, "Battery")
+  UseBoldFont(#GadgetPlanHeaderAc)
+  UseBoldFont(#GadgetPlanHeaderDc)
+  TextGadget(#GadgetPlanLabelEnergy, 34, 262, 86, 20, "Energy:")
   SpinGadget(#GadgetPlanAcEpp, 154, 258, 72, 22, 0, 100, #PB_Spin_Numeric)
   SpinGadget(#GadgetPlanDcEpp, 318, 258, 72, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 34, 286, 86, 20, "CPU boost:")
-  ComboBoxGadget(#GadgetPlanAcBoost, 154, 282, 112, 22)
-  ComboBoxGadget(#GadgetPlanDcBoost, 318, 282, 112, 22)
-  TextGadget(#PB_Any, 34, 310, 86, 20, "Max CPU:")
+  TextGadget(#GadgetPlanLabelBoost, 34, 286, 86, 20, "CPU boost:")
+  ComboBoxGadget(#GadgetPlanAcBoost, 154, 282, 132, 22)
+  ComboBoxGadget(#GadgetPlanDcBoost, 318, 282, 132, 22)
+  TextGadget(#GadgetPlanLabelMaxCpu, 34, 310, 86, 20, "Max CPU:")
   SpinGadget(#GadgetPlanAcState, 154, 306, 72, 22, 1, 100, #PB_Spin_Numeric)
   SpinGadget(#GadgetPlanDcState, 318, 306, 72, 22, 1, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 34, 334, 86, 20, "CPU MHz cap:")
+  TextGadget(#GadgetPlanLabelFreq, 34, 334, 86, 20, "CPU MHz cap:")
   SpinGadget(#GadgetPlanAcFreq, 154, 330, 72, 22, 0, 6000, #PB_Spin_Numeric)
   SpinGadget(#GadgetPlanDcFreq, 318, 330, 72, 22, 0, 6000, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 458, 262, 64, 20, "Cooling:")
-  acCoolingHeader = TextGadget(#PB_Any, 528, 238, 80, 20, "Plugged in")
-  dcCoolingHeader = TextGadget(#PB_Any, 618, 238, 80, 20, "Battery")
-  UseBoldFont(acCoolingHeader)
-  UseBoldFont(dcCoolingHeader)
+  TextGadget(#GadgetPlanLabelCooling, 458, 262, 64, 20, "Cooling:")
+  TextGadget(#GadgetPlanHeaderCoolingAc, 528, 238, 80, 20, "Plugged in")
+  TextGadget(#GadgetPlanHeaderCoolingDc, 618, 238, 80, 20, "Battery")
+  UseBoldFont(#GadgetPlanHeaderCoolingAc)
+  UseBoldFont(#GadgetPlanHeaderCoolingDc)
   ComboBoxGadget(#GadgetPlanAcCooling, 528, 258, 80, 22)
   ComboBoxGadget(#GadgetPlanDcCooling, 618, 258, 80, 22)
   ButtonGadget(#GadgetPlanSave, 528, 358, 80, 26, "Save plan")
@@ -12426,17 +9330,17 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   CloseGadgetList()
   AddGadgetItem(#GadgetPanel, -1, "Battery Saver")
   BeginThemeTab()
-  ThemedFrameGadget(18, 18, 340, 142, "Energy Saver")
-  sectionHeader = TextGadget(#PB_Any, 34, 42, 308, 20, "Windows policy")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 70, 108, 20, "Mode:")
+  gFrameEnergySaver = ThemedFrameGadget(18, 18, 340, 142, "Energy Saver")
+  TextGadget(#GadgetEnergySaverSectionLabel, 34, 42, 308, 20, "Windows policy")
+  UseBoldFont(#GadgetEnergySaverSectionLabel)
+  TextGadget(#GadgetEnergySaverModeLabel, 34, 70, 108, 20, "Mode:")
   ComboBoxGadget(#GadgetEnergySaverMode, 154, 66, 174, 22)
-  TextGadget(#PB_Any, 34, 102, 108, 20, "Turn on at:")
+  TextGadget(#GadgetEnergySaverThresholdLabel, 34, 102, 108, 20, "Turn on at:")
   SpinGadget(#GadgetEnergySaverThreshold, 154, 98, 70, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 230, 102, 24, 20, "%")
+  TextGadget(#GadgetEnergySaverThresholdPercent, 230, 102, 24, 20, "%")
   CheckBoxGadget(#GadgetEnergySaverBrightnessEnabled, 34, 134, 108, 20, "Brightness:")
   SpinGadget(#GadgetEnergySaverBrightness, 154, 130, 70, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 230, 134, 24, 20, "%")
+  TextGadget(#GadgetEnergySaverBrightnessPercent, 230, 134, 24, 20, "%")
 
   ThemedFrameGadget(378, 18, 340, 142, "Runtime Saver")
   sectionHeader = TextGadget(#PB_Any, 394, 42, 308, 20, "While running")
@@ -12445,24 +9349,25 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   CheckBoxGadget(#GadgetDeepIdleSaver, 552, 70, 140, 20, "Deep idle saver")
   CheckBoxGadget(#GadgetRestoreNormalPlanOnExit, 394, 102, 260, 20, "Restore normal plan on exit")
 
-  ThemedFrameGadget(18, 180, 700, 158, "Low Battery Guard")
-  sectionHeader = TextGadget(#PB_Any, 34, 204, 668, 20, "Windows thresholds")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 236, 92, 20, "Low warning:")
+  gFrameLowBatteryGuard = ThemedFrameGadget(18, 180, 700, 158, "Low Battery Guard")
+  TextGadget(#GadgetBatteryGuardSectionLabel, 34, 204, 420, 20, "Windows thresholds")
+  UseBoldFont(#GadgetBatteryGuardSectionLabel)
+  CheckBoxGadget(#GadgetBatteryFollowWindowsLevels, 494, 204, 190, 20, "Follow Windows levels")
+  TextGadget(#GadgetBatteryLowWarningLabel, 34, 236, 92, 20, "Low warning:")
   SpinGadget(#GadgetBatteryLowWarningPercent, 132, 232, 64, 22, 1, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 202, 236, 24, 20, "%")
-  TextGadget(#PB_Any, 264, 236, 86, 20, "Critical:")
+  TextGadget(#GadgetBatteryLowWarningPercentLabel, 202, 236, 24, 20, "%")
+  TextGadget(#GadgetBatteryCriticalLabel, 264, 236, 86, 20, "Critical:")
   SpinGadget(#GadgetBatteryCriticalPercent, 352, 232, 64, 22, 1, 99, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 422, 236, 24, 20, "%")
-  TextGadget(#PB_Any, 494, 236, 70, 20, "Reserve:")
+  TextGadget(#GadgetBatteryCriticalPercentLabel, 422, 236, 24, 20, "%")
+  TextGadget(#GadgetBatteryReserveLabel, 494, 236, 70, 20, "Reserve:")
   SpinGadget(#GadgetBatteryReservePercent, 574, 232, 64, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 644, 236, 24, 20, "%")
-  TextGadget(#PB_Any, 34, 270, 190, 20, "Low action:")
+  TextGadget(#GadgetBatteryReservePercentLabel, 644, 236, 24, 20, "%")
+  TextGadget(#GadgetBatteryLowActionLabel, 34, 270, 190, 20, "Low action:")
   ComboBoxGadget(#GadgetBatteryLowAction, 34, 292, 190, 22)
-  TextGadget(#PB_Any, 264, 270, 190, 20, "Critical action:")
+  TextGadget(#GadgetBatteryCriticalActionLabel, 264, 270, 190, 20, "Critical action:")
   ComboBoxGadget(#GadgetBatteryCriticalAction, 264, 292, 190, 22)
-  TextGadget(#PB_Any, 494, 292, 190, 22, "Warning only")
-  TextGadget(#PB_Any, 34, 314, 668, 20, "Reserve has no separate action; Low and Critical handle Windows actions.")
+  TextGadget(#GadgetBatteryReserveActionNote, 494, 292, 190, 22, "Warning only")
+  TextGadget(#GadgetBatteryReserveHelper, 34, 314, 668, 20, "Reserve has no separate action; Low and Critical handle Windows actions.")
 
   ThemedFrameGadget(18, 356, 700, 92, "Summary")
   TextGadget(#GadgetBatterySaverSummary, 34, 380, 668, 54, "Battery Saver summary appears here.")
@@ -12474,9 +9379,9 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   BeginThemeTab()
   gFrameBatterySettings = ThemedFrameGadget(18, 18, 700, 130, "Sampling and Estimates")
   CheckBoxGadget(#GadgetBatteryLogEnabled, 34, 44, 128, 20, "Log samples")
-  TextGadget(#PB_Any, 272, 46, 116, 20, "Log every:", #PB_Text_Right)
+  TextGadget(#GadgetBatteryLogEveryLabel, 272, 46, 116, 20, "Log every:", #PB_Text_Right)
   SpinGadget(#GadgetBatteryLogMinutes, 394, 42, 70, 22, 1, 1440, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 470, 46, 48, 20, "min")
+  TextGadget(#GadgetBatteryLogEveryUnit, 470, 46, 48, 20, "min")
   TextGadget(#PB_Any, 492, 46, 122, 20, "Read every:", #PB_Text_Right)
   SpinGadget(#GadgetBatteryRefreshSeconds, 620, 42, 70, 22, 5, 3600, #PB_Spin_Numeric)
   TextGadget(#PB_Any, 694, 46, 24, 20, "sec")
@@ -12489,7 +9394,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   TextGadget(#PB_Any, 470, 80, 24, 20, "%")
   CheckBoxGadget(#GadgetBatteryLimiterEnabled, 492, 78, 122, 20, "Use charge limit")
   SpinGadget(#GadgetBatteryLimiterMaxPercent, 620, 76, 70, 22, 2, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 694, 80, 24, 20, "%")
+  TextGadget(#GadgetBatteryLimiterPercentLabel, 694, 80, 24, 20, "%")
 
   TextGadget(#PB_Any, 34, 116, 112, 20, "Average window:", #PB_Text_Right)
   SpinGadget(#GadgetBatterySmoothingMinutes, 154, 112, 70, 22, 5, 240, #PB_Spin_Numeric)
@@ -12592,7 +9497,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   CheckBoxGadget(#GadgetLogShowPower, 154, 314, 84, 20, "Batt W")
   CheckBoxGadget(#GadgetLogShowBrightness, 268, 314, 84, 20, "Laptop %")
   CheckBoxGadget(#GadgetLogShowScreen, 40, 342, 84, 20, "Screen")
-  CheckBoxGadget(#GadgetLogShowEvents, 154, 342, 84, 20, "Events")
+  CheckBoxGadget(#GadgetLogShowEvents, 154, 342, 84, 20, "Markers")
   sectionHeader = TextGadget(#PB_Any, 34, 372, 308, 18, "Display only")
   UseBoldFont(sectionHeader)
   TextGadget(#PB_Any, 34, 396, 308, 16, "Copy CSV includes all columns.")
@@ -12619,10 +9524,10 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   powerUseText$ + "- Full-to-empty cost converts that draw into runtime seconds." + #CRLF$
   powerUseText$ + "- 0.00 mW is normal when plugged in, idle, or missing watts." + #CRLF$
   powerUseText$ + "- This is not a hardware power meter."
-  idleText$ = "- Compare visible window with tray-hidden mode." + #CRLF$
-  idleText$ + "- Check the log for screen, wake, and update rows." + #CRLF$
-  idleText$ + "- Keep Read every and Log every modest." + #CRLF$
-  idleText$ + "- Use Task Manager or Energy report for other causes."
+  idleText$ = "- Compare against your best log rows at the same brightness." + #CRLF$
+  idleText$ + "- If both plans are 1 W+ high, suspect platform/display idle drift." + #CRLF$
+  idleText$ + "- Reboot, wait idle, then run Battery Test > Compare." + #CRLF$
+  idleText$ + "- Check screen, Energy Saver, update, and app rows."
   ThemedFrameGadget(18, 210, 340, 238, "Reading the Estimate")
   sectionHeader = TextGadget(#PB_Any, 34, 234, 308, 20, "Meaning")
   UseBoldFont(sectionHeader)
@@ -12630,26 +9535,34 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   ThemedFrameGadget(378, 210, 340, 238, "Idle Checks")
   sectionHeader = TextGadget(#PB_Any, 394, 234, 308, 20, "What to compare")
   UseBoldFont(sectionHeader)
-  TextGadget(#GadgetPowerUseIdleChecklist, 394, 262, 308, 154, idleText$)
+  TextGadget(#GadgetPowerUseIdleChecklist, 394, 262, 308, 126, idleText$)
+  ButtonGadget(#GadgetProcessHandlingButton, 576, 418, 126, 24, "Processes")
 
   ; Battery Test tab: live calibration/test observer. It records what Windows
   ; reports, including plugged-in discharging states used by vendor calibration.
   CloseGadgetList()
   AddGadgetItem(#GadgetPanel, -1, "Battery Test")
   BeginThemeTab()
-  ThemedFrameGadget(18, 18, 340, 174, "Workflow")
+  ThemedFrameGadget(18, 18, 340, 224, "Workflow")
   sectionHeader = TextGadget(#PB_Any, 34, 42, 308, 18, "Choose what to record")
   UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 64, 308, 34, "Monitor only watches. Manual records an unplug run. Calibration watches plugged-in discharge.")
+  TextGadget(#PB_Any, 34, 64, 308, 34, "Monitor watches. Manual is unplug-only. Compare tests Windows vs PowerPilot plans.")
   TextGadget(#PB_Any, 34, 104, 58, 18, "Mode:")
   TextGadget(#GadgetBatteryTestMode, 98, 104, 230, 18, "Monitor")
   TextGadget(#PB_Any, 34, 128, 58, 18, "Phase:")
   TextGadget(#GadgetBatteryTestPhase, 98, 128, 104, 18, "Idle")
   TextGadget(#PB_Any, 214, 128, 64, 18, "Elapsed:")
   TextGadget(#GadgetBatteryTestElapsed, 282, 128, 60, 18, "0h 00m")
-  ButtonGadget(#GadgetBatteryTestStart, 34, 156, 100, 26, "Manual test")
-  ButtonGadget(#GadgetBatteryTestLenovo, 144, 156, 112, 26, "Calibration")
-  ButtonGadget(#GadgetBatteryTestEnd, 266, 156, 62, 26, "End")
+  TextGadget(#GadgetBatteryCompareIdleLabel, 34, 154, 56, 18, "Settle:")
+  SpinGadget(#GadgetBatteryCompareIdleMinutes, 94, 150, 58, 22, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes, #PB_Spin_Numeric)
+  TextGadget(#GadgetBatteryCompareIdleUnit, 158, 154, 22, 18, "min")
+  TextGadget(#GadgetBatteryCompareMeasureLabel, 184, 154, 58, 18, "Record:")
+  SpinGadget(#GadgetBatteryCompareMeasureMinutes, 246, 150, 58, 22, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes, #PB_Spin_Numeric)
+  TextGadget(#GadgetBatteryCompareMeasureUnit, 310, 154, 22, 18, "min")
+  ButtonGadget(#GadgetBatteryTestStart, 34, 184, 92, 24, "Manual")
+  ButtonGadget(#GadgetBatteryCompareTest, 136, 184, 92, 24, "Compare")
+  ButtonGadget(#GadgetBatteryTestLenovo, 34, 212, 92, 24, "Calibration")
+  ButtonGadget(#GadgetBatteryTestEnd, 136, 212, 92, 24, "End")
 
   ThemedFrameGadget(378, 18, 340, 174, "Live Windows Readings")
   sectionHeader = TextGadget(#PB_Any, 394, 42, 308, 18, "Updates every second on this tab")
@@ -12664,13 +9577,13 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   TextGadget(#GadgetBatteryTestEstimate, 528, 138, 174, 18, "Unknown")
   TextGadget(#GadgetBatteryTestGuide, 394, 162, 308, 20, "Next: click Manual test, Calibration, or just monitor.")
 
-  ThemedFrameGadget(18, 210, 340, 238, "Report and Log")
-  sectionHeader = TextGadget(#PB_Any, 34, 234, 308, 18, "What gets saved")
+  ThemedFrameGadget(18, 252, 340, 196, "Report and Log")
+  sectionHeader = TextGadget(#PB_Any, 34, 276, 308, 18, "What gets saved")
   UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 256, 308, 42, "PowerPilot writes BATTERY TEST log rows while this runs. End freezes a report; Open report uses the latest saved file.")
-  ButtonGadget(#GadgetBatteryTestOpenReport, 102, 306, 104, 24, "Open report")
-  ButtonGadget(#GadgetBatteryTestCopy, 224, 306, 104, 24, "Copy report")
-  TextGadget(#GadgetBatteryTestSummary, 34, 342, 308, 88, "Monitor mode: no test is running.")
+  TextGadget(#PB_Any, 34, 298, 308, 30, "PowerPilot writes BATTERY TEST rows. End freezes a report; Open report uses the latest saved file.")
+  ButtonGadget(#GadgetBatteryTestOpenReport, 102, 334, 104, 24, "Open report")
+  ButtonGadget(#GadgetBatteryTestCopy, 224, 334, 104, 24, "Copy report")
+  TextGadget(#GadgetBatteryTestSummary, 34, 368, 308, 70, "Monitor mode: no test is running.")
 
   ThemedFrameGadget(378, 210, 340, 238, "Calibration Drain Helper")
   sectionHeader = TextGadget(#PB_Any, 394, 234, 308, 18, "Auto uses CPU load during calibration")
@@ -12742,24 +9655,35 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   ApplyMainWindowLayoutScale()
 
   AddGadgetItem(#GadgetPlanAcBoost, -1, "Disabled")
-  AddGadgetItem(#GadgetPlanAcBoost, -1, "Efficient")
+  AddGadgetItem(#GadgetPlanAcBoost, -1, "Enabled")
   AddGadgetItem(#GadgetPlanAcBoost, -1, "Aggressive")
+  AddGadgetItem(#GadgetPlanAcBoost, -1, "Efficient")
+  AddGadgetItem(#GadgetPlanAcBoost, -1, "Eff. Aggressive")
+  AddGadgetItem(#GadgetPlanAcBoost, -1, "Aggressive @ base")
+  AddGadgetItem(#GadgetPlanAcBoost, -1, "Eff. Agg. @ base")
   AddGadgetItem(#GadgetPlanDcBoost, -1, "Disabled")
-  AddGadgetItem(#GadgetPlanDcBoost, -1, "Efficient")
+  AddGadgetItem(#GadgetPlanDcBoost, -1, "Enabled")
   AddGadgetItem(#GadgetPlanDcBoost, -1, "Aggressive")
+  AddGadgetItem(#GadgetPlanDcBoost, -1, "Efficient")
+  AddGadgetItem(#GadgetPlanDcBoost, -1, "Eff. Aggressive")
+  AddGadgetItem(#GadgetPlanDcBoost, -1, "Aggressive @ base")
+  AddGadgetItem(#GadgetPlanDcBoost, -1, "Eff. Agg. @ base")
   AddGadgetItem(#GadgetPlanAcCooling, -1, "Passive")
   AddGadgetItem(#GadgetPlanAcCooling, -1, "Active")
   AddGadgetItem(#GadgetPlanDcCooling, -1, "Passive")
   AddGadgetItem(#GadgetPlanDcCooling, -1, "Active")
+  AddGadgetItem(#GadgetEnergySaverMode, -1, "Follow Windows")
   AddGadgetItem(#GadgetEnergySaverMode, -1, "Automatic threshold")
   AddGadgetItem(#GadgetEnergySaverMode, -1, "Battery plan always")
   AddGadgetItem(#GadgetThemeMode, -1, "Windows")
   AddGadgetItem(#GadgetThemeMode, -1, "Light")
   AddGadgetItem(#GadgetThemeMode, -1, "Dark")
+  AddGadgetItem(#GadgetBatteryLowAction, -1, "Follow Windows")
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Do nothing")
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Sleep")
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Hibernate")
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Shut down")
+  AddGadgetItem(#GadgetBatteryCriticalAction, -1, "Follow Windows")
   AddGadgetItem(#GadgetBatteryCriticalAction, -1, "Do nothing")
   AddGadgetItem(#GadgetBatteryCriticalAction, -1, "Sleep")
   AddGadgetItem(#GadgetBatteryCriticalAction, -1, "Hibernate")
@@ -12772,6 +9696,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   LogStartupPowerEvents()
   AutoSetInitialBatteryDrainFromLog()
   ApplySettingsToGui()
+  ApplyScreenAwakeRuntime(#False)
   WriteBatteryAppEvent("PowerPilot start")
   CleanupOldPowerPilotVersions(#False, #True)
   LoadBatteryGraphFromLog()
@@ -12803,9 +9728,49 @@ Procedure RunGui(showWindow.i, applyHiddenStartupSettings.i = #False)
     event = WaitWindowEvent()
     Select event
       Case #PB_Event_CloseWindow
-        HideToTray()
+        If EventWindow() = #WindowBatteryCompare
+          If gBatteryCompareStage <> #BatteryCompareInactive And gBatteryCompareStage <> #BatteryCompareComplete
+            CancelBatteryCompareTest()
+          Else
+            CloseWindow(#WindowBatteryCompare)
+          EndIf
+        ElseIf EventWindow() = #WindowThemedNotice
+          CloseWindow(#WindowThemedNotice)
+        ElseIf EventWindow() = #WindowProcessHandling
+          gProcessHandlingScanning = #False
+          SetProcessHandlingSpinner(#False)
+          RemoveWindowTimer(#WindowProcessHandling, #TimerProcessScanFinish)
+          RemoveWindowTimer(#WindowProcessHandling, #TimerProcessScanSpinner)
+          StopProcessEcoWorker()
+          CloseWindow(#WindowProcessHandling)
+        Else
+          HideToTray()
+        EndIf
       Case #PB_Event_Gadget
-        HandleAction(EventGadget())
+        If EventWindow() = #WindowBatteryCompare And EventGadget() = #GadgetBatteryCompareCancel
+          CancelBatteryCompareTest()
+        ElseIf EventWindow() = #WindowProcessHandling
+          Select EventGadget()
+            Case #GadgetProcessHandlingClose
+              gProcessHandlingScanning = #False
+              SetProcessHandlingSpinner(#False)
+              RemoveWindowTimer(#WindowProcessHandling, #TimerProcessScanFinish)
+              RemoveWindowTimer(#WindowProcessHandling, #TimerProcessScanSpinner)
+              StopProcessEcoWorker()
+              CloseWindow(#WindowProcessHandling)
+            Case #GadgetProcessHandlingRefresh
+              StartProcessHandlingScan()
+            Case #GadgetProcessHandlingList
+              Select EventType()
+                Case #PB_EventType_LeftButtonDown, #PB_EventType_LeftClick
+                  HandleProcessHandlingListChange()
+                Case #PB_EventType_MouseWheel
+                  ProcessHandlingCanvasWheel(GetGadgetAttribute(#GadgetProcessHandlingList, #PB_Canvas_WheelDelta))
+              EndSelect
+          EndSelect
+        Else
+          HandleAction(EventGadget())
+        EndIf
       Case #PB_Event_Menu
         HandleMenu(EventMenu())
       Case #PB_Event_SysTray
@@ -12827,6 +9792,45 @@ Procedure RunGui(showWindow.i, applyHiddenStartupSettings.i = #False)
 
           Case #TimerThemeApply
             ApplyPendingThemeMode()
+
+          Case #TimerPlanFollowStart
+            RunQueuedPlanFollowModeChange()
+
+          Case #TimerPlanFollowPoll
+            PollPlanFollowWorker()
+
+          Case #TimerToolTipsStart
+            RunQueuedToolTipsModeChange()
+
+          Case #TimerAutoStartStart
+            RunQueuedAutoStartModeChange()
+
+          Case #TimerKeepSettingsStart
+            RunQueuedKeepSettingsModeChange()
+
+          Case #TimerThrottleStart
+            RunQueuedThrottleModeChange()
+
+          Case #TimerDeepIdleStart
+            RunQueuedDeepIdleModeChange()
+
+          Case #TimerScreenAwakeStart
+            RunQueuedScreenAwakeModeChange()
+
+          Case #TimerBatteryCompare
+            UpdateBatteryCompareTest()
+
+          Case #TimerProcessScanFinish
+            FinishProcessHandlingScan()
+
+          Case #TimerProcessScanSpinner
+            ProcessHandlingSpinnerPulse()
+
+          Case #TimerHighCpuThrottleFinish
+            FinishHighCpuBatterySaverThrottleScan()
+
+          Case #TimerScreenAwakeNudge
+            NudgeScreenAwakeDisplayIdle()
         EndSelect
       Case #PB_Event_SizeWindow
         ApplyMainWindowLayoutScale()
@@ -12839,6 +9843,9 @@ EndProcedure
 ; Program entry point. Maintenance commands are used by the installer and should
 ; exit with conventional success/failure codes. No command opens the GUI.
 OnErrorCall(@RuntimeErrorHandler())
+If CountProgramParameters() > 0 And LCase(ProgramParameter(0)) = "/process-eco-worker"
+  If RunProcessEcoWorker() : End 0 : Else : End 1 : EndIf
+EndIf
 LoadSettings()
 gSelectedPlan = PlanIndexByName(gSettings\LastPlan)
 If gSelectedPlan < 0 : gSelectedPlan = 1 : EndIf
@@ -12851,6 +9858,8 @@ If CountProgramParameters() > 0
       If CleanupManagedPlans() : End 0 : Else : End 1 : EndIf
     Case "/install-refresh"
       If InstallRefresh() : End 0 : Else : End 1 : EndIf
+    Case "/apply-plan-follow"
+      If ApplyPlanFollowSettingOnce() : End 0 : Else : End 1 : EndIf
     Case "/cleanup-old-versions"
       If CleanupOldPowerPilotVersions(#True, #False) : End 0 : Else : End 1 : EndIf
     Case "/log-update-close-if-running"

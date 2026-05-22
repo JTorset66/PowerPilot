@@ -10,7 +10,7 @@ Current status: SignPath Foundation onboarding is not active for this release st
 - Project handle: powerpilot
 - Public publisher / Microsoft Store developer name: Dofta
 - Repository: <https://github.com/JTorset66/PowerPilot>
-- Current release target: v1.2
+- Current release target: v1.3.YYMM.minute-of-month
 - License: MIT
 - Maintainer: John Torset
 - Primary platform: Windows x64
@@ -36,8 +36,8 @@ Current status: SignPath Foundation onboarding is not active for this release st
 
 ## Expected release artifacts
 
-- `PowerPilot_V1.2.YYMM.minute-of-month.exe`
-- `PowerPilot_V1.2.YYMM.minute-of-month_Setup.exe`
+- `PowerPilot_V1.3.YYMM.minute-of-month.exe`
+- `PowerPilot_V1.3.YYMM.minute-of-month_Setup.exe`
 - SHA-256 checksum files for published executables
 
 ## Compliance notes against SignPath Foundation terms
@@ -79,7 +79,7 @@ Current status: SignPath Foundation onboarding is not active for this release st
 ## Honest caveats to mention if asked
 
 - The project is newly public and currently has limited external reputation.
-- The current release line is `v1.2`, with stamped builds published as `v1.2.YYMM.minute-of-month`.
+- The current release line is `v1.3`, with stamped artifacts published as `PowerPilot_V1.3.YYMM.minute-of-month.exe` and `PowerPilot_V1.3.YYMM.minute-of-month_Setup.exe`.
 - Current binaries may be unsigned because SignPath onboarding is not yet complete.
 - The self-hosted Windows build workflow is present in the repository, but actual SignPath integration still depends on onboarding and runner setup.
 
@@ -87,7 +87,7 @@ Current status: SignPath Foundation onboarding is not active for this release st
 
 ### Short project description
 
-PowerPilot is a Windows x64 PureBasic tray application for managing three fixed local Windows power plans: Maximum, Balanced, and Battery. The Plans tab lets users edit those fixed plans directly, PowerPilot follows Windows power mode to choose which managed plan should be active, and the Battery Graph/PowerPilot Log tabs show local battery estimates, history, power events, and short app status rows.
+PowerPilot is a Windows x64 PureBasic tray application for managing three fixed local Windows power plans: Maximum, Balanced, and Battery. The Plans tab lets users edit those fixed plans directly and choose whether Windows power mode should activate them or standard Windows plans should remain active. The Battery Graph/PowerPilot Log tabs show local battery estimates, history, power events, and short app status rows.
 
 ### Why code signing is needed
 

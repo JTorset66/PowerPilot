@@ -1,6 +1,6 @@
 ﻿# Latest Install
 
-Generated: 2026-05-17 13:35:24 +02:00
+Generated: 2026-05-22 15:23:42 +02:00
 
 ## Result
 
@@ -9,7 +9,7 @@ Generated: 2026-05-17 13:35:24 +02:00
 
 ## Inputs
 
-- Setup: build\PowerPilot_V1.2.2605.23851_Setup.exe
+- Setup: build\PowerPilot_V1.3.2605.31162_Setup.exe
 - Log: build\install-run.log
 
 ## Notes
@@ -19,9 +19,9 @@ Generated: 2026-05-17 13:35:24 +02:00
 
 ## Log tail
 
-2026-05-17 13:35:22.224   Executed as original user: C:\Program Files\PowerPilot\PowerPilot_V1.2.2605.23851.exe /log-update-close-if-powerpilot-running -> 0
-2026-05-17 13:35:22.224   Running PowerPilot copy reported update close to the PowerPilot log.
-2026-05-17 13:35:22.237   Started as original user: C:\Program Files\PowerPilot\PowerPilot_V1.2.2605.23851.exe /cleanup-old-versions
-2026-05-17 13:35:22.249   Launched detached hidden startup as original user: C:\Program Files\PowerPilot\PowerPilot_V1.2.2605.23851.exe /startup
-2026-05-17 13:35:22.252   Deinitializing Setup.
-2026-05-17 13:35:22.255   Log closed.
+2026-05-22 15:23:41.220   Executed as original user: C:\Program Files\PowerPilot\PowerPilot_V1.3.2605.31162.exe /log-update-close-if-powerpilot-running -> 0
+2026-05-22 15:23:41.220   Running PowerPilot copy reported update close to the PowerPilot log.
+2026-05-22 15:23:41.240   Started as original user: C:\Program Files\PowerPilot\PowerPilot_V1.3.2605.31162.exe /cleanup-old-versions
+2026-05-22 15:23:41.276   Launched detached hidden startup as original user: C:\Program Files\PowerPilot\PowerPilot_V1.3.2605.31162.exe /startup
+2026-05-22 15:23:41.280   Deinitializing Setup.
+2026-05-22 15:23:41.291   Log closed.

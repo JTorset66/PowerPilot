@@ -20,14 +20,14 @@ Run:
 What it does:
 
 1. Calculates a version like `1.1.yymm.minutes`.
-2. Updates `#AppVersion$` in `PowerPilot_V1.2.pb`.
+2. Updates `#AppVersion$` in `PowerPilot_V1.3.pb`.
 3. Compiles the PureBasic source.
 4. Writes a versioned executable under `build\`.
 
-For a release tag or repeatable rebuild, pass the exact four-part version:
+For a release tag or repeatable rebuild, pass the exact version:
 
 ```powershell
-.\build-purebasic.ps1 -AppVersion 1.2.2605.14550
+.\build-purebasic.ps1 -AppVersion 1.3.2605.14550
 ```
 
 ## Build Installer
@@ -106,10 +106,23 @@ PowerPilot uses an admin-approved installer but a normal-user runtime:
 - Inno Setup uses `PrivilegesRequired=admin`.
 - The default install directory is `{autopf}\PowerPilot`.
 - Startup uses HKCU `Software\Microsoft\Windows\CurrentVersion\Run`.
-- The installer owns setup-time startup registration and removal for the original ordinary user. The app `/install-refresh` path persists the preference, creates missing plans, and refreshes the current CPU, battery, Energy Saver, and hidden platform policy on existing managed plans, but does not write the setup-time startup entry.
+- The installer owns setup-time startup registration and removal for the original ordinary user. The app `/install-refresh` path persists the preference and, when `Use PowerPilot plans` is enabled, creates missing plans and refreshes the current CPU, battery, Energy Saver, and hidden platform policy on existing managed plans. It does not write the setup-time startup entry. When plan use is disabled, it restores a normal Windows plan if needed and skips managed-plan refresh.
 - All installed EXE invocations from setup use `ExecAsOriginalUser`.
 - Post-install tray launch must not fall back to an elevated process.
 - The install helper may request UAC for setup, but must not launch the installed app from an elevated helper process.
+- Runtime exception: the user-opened Process Handling popup may launch the same installed EXE with `runas /process-eco-worker` after a UAC prompt. That helper is temporary, local, popup-scoped, and exits on popup close or idle timeout.
+
+## Hidden Helper Commands
+
+Hidden helper work is done by command-line modes of the installed app, not by separate helper executables:
+
+- `/install-refresh` refreshes settings and PowerPilot-owned plans after install/update.
+- `/cleanup-old-versions` removes old versioned EXEs after the new app starts.
+- `/log-update-close-if-running` and `/log-update-close-if-powerpilot-running` write update-close rows before replacement.
+- `/startup-on`, `/startup-off`, `/cleanup-settings`, and `/query-keep-settings` handle installer/startup settings.
+- `/apply-plan-follow` performs slower plan-follow activation in a hidden same-user worker.
+- `/startup`, `/tray`, and `/show` control normal tray/window startup.
+- `/process-eco-worker` is the temporary elevated Process Handling helper. It uses short-lived `%APPDATA%\PowerPilot\process-eco-*` files and is not started by setup.
 
 ## Tray Behavior
 

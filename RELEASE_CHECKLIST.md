@@ -4,8 +4,8 @@ Use this checklist for public PowerPilot releases.
 
 ## Before tagging
 
-- Confirm the intended version number in `PowerPilot_V1.2.pb` and `powerpilot.iss`.
-- Confirm the full stamped release version from the build metadata, using the full `v1.2.YYMM.minute-of-month` style version for the public release and generated artifact filenames instead of short `v1.2` filenames.
+- Confirm the intended version number in `PowerPilot_V1.3.pb` and `powerpilot.iss`.
+- Confirm the release version is the full `v1.3.YYMM.minute-of-month` value in source, installer metadata, artifact names, release notes, and documentation.
 - Review `README.md` for current installer, startup, tray, plan-maker, PowerPilot Log, battery graph, battery stats, and hardware-info behavior.
 - Review `INSTALLER_README.md` for user-facing app functionality and usage changes.
 - Review `FUNCTION_MAP.md` after major PureBasic source changes.
@@ -27,13 +27,13 @@ Use this checklist for public PowerPilot releases.
 ```
 
 - Verify the executable and installer exist in `build\`.
-- Confirm the executable and installer filenames include the full stamped version, for example `PowerPilot_V1.2.2605.01042.exe` and `PowerPilot_V1.2.2605.01042_Setup.exe`.
+- Confirm the executable and installer filenames match the release version, for example `PowerPilot_V1.3.2605.14550.exe` and `PowerPilot_V1.3.2605.14550_Setup.exe`.
 - If signing is available, sign and verify the executable and installer before release.
 - Test-launch the built executable on Windows.
 - Test-install the built installer on Windows.
 - Confirm the installer "Read Included Files" page opens the README, license, and third-party notices.
 - Confirm the app starts in the tray after install.
-- Confirm reinstall/repair closes older running `PowerPilot_V*.exe` processes and leaves only the current stamped app executable in `Program Files\PowerPilot`.
+- Confirm reinstall/repair closes older running `PowerPilot_V*.exe` processes and leaves only the current app executable in `Program Files\PowerPilot`.
 - Confirm the install helper reports clear post-install elevated/setup/cleanup process checks.
 - Confirm the installed desktop shortcut launches PowerPilot.
 - Confirm Battery Graph shows live battery values, average/instant/Windows estimates, and selectable 1 h, 3 h, longer graph windows up to 72 h, plus Max for the retained 168-hour log window.
@@ -61,8 +61,8 @@ git diff --stat
 ```
 
 - Commit the release-ready state.
-- Create an annotated tag using the full stamped release version, for example `v1.2.2605.01042`.
-- Confirm the version tag matches the four-part `#AppVersion$` exactly so the workflow and local artifact names stay aligned.
+- Create an annotated tag using the full release version, for example `v1.3.2605.14550`.
+- Confirm the version tag matches the full `#AppVersion$` exactly so the workflow and local artifact names stay aligned.
 
 ## GitHub release
 
@@ -72,7 +72,7 @@ git diff --stat
 - Verify the release assets include the expected `.exe` files and `.sha256` files.
 - Publish or attach the versioned app EXE, setup EXE, and matching `.sha256` files.
 - Confirm the installer and published executables have valid signatures when signing is enabled.
-- Add or review release notes on GitHub, using the full stamped version in the release title and notes.
+- Add or review release notes on GitHub, using the full `v1.3...` version in the release title and notes.
 
 ## After release
 

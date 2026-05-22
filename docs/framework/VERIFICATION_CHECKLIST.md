@@ -10,9 +10,11 @@ Use this checklist before releasing or installing a new PowerPilot build.
 - Tooltips are added and cleared for every new visible control.
 - Battery Saver settings stay separate from estimate-only `Empty at` / `Full at`.
 - PowerPilot-owned plans stay Balanced-derived so they remain visible on Modern Standby systems.
-- PowerPilot activates managed plans as a normal user through `PowerSetActiveScheme`, with `powercfg /SETACTIVE` only as fallback.
+- With `Use PowerPilot plans` enabled, PowerPilot activates managed plans as a normal user through `PowerSetActiveScheme`, with `powercfg /SETACTIVE` only as fallback.
+- Toggling `Use PowerPilot plans` preserves the current display brightness for the active AC/DC source; it must not jump to 100% unless brightness was already 100%.
+- On the Plans tab, the selected managed-plan row follows the active PowerPilot plan, and the static Plan/Installed/Purpose labels do not show a native hover highlight.
 - Battery plan hidden policy covers GPU preference, PCIe link state, device idle, DC standby networking, disconnected standby, display/disk/sleep/hibernate timeouts, and wake timers.
-- Battery Test modes do not overlap: manual, vendor detected, Lenovo reset, charge recovery, complete, and monitor.
+- Battery Test modes do not overlap: manual, plan comparison, vendor detected, Lenovo reset, charge recovery, complete, and monitor.
 - Lenovo reset does not complete until plugged-in discharge, charging, and final idle have all been observed.
 - Auto drain stops on charging and does not stop only because load falls to zero.
 - CPU load threads are stopped on manual end, app exit, update close, and charge recovery.
@@ -76,10 +78,22 @@ Expected result:
 Manual test:
 
 - `Manual` starts a test.
-- Guide prompts unplug.
-- Charging changes mode to charge recovery.
-- `End` freezes summary.
+- Test starts only when unplugged.
+- Plugging in stops and resets the test.
+- `End` freezes summary while still on battery.
 - `Copy report` copies text.
+
+Plan comparison:
+
+- `Compare` starts only when unplugged.
+- Settle and Record minute spinners save and reload; defaults are 5 and 10 minutes.
+- Popup explains the selected settle / record sequence for both standard Windows and PowerPilot plans.
+- Popup stage and countdown update once per second.
+- Standard Windows and PowerPilot cycles are both logged as `BATTERY TEST` rows.
+- The screen stays on at the starting brightness during comparison, including immediately after switching to standard Windows plans and back to PowerPilot plans.
+- Changing brightness during comparison stops the run and records the brightness change in the Battery Test log.
+- Plugging in stops and resets the test, and restores the previous plan-follow setting.
+- Completed comparison saves a report and logs the watt difference.
 
 Lenovo reset:
 

@@ -198,7 +198,7 @@ function Resolve-InstalledPowerPilotExe {
         return $latestExe.FullName
     }
 
-    return (Join-Path $installDir "PowerPilot_V1.2.exe")
+    return (Join-Path $installDir "PowerPilot_V1.3.0.0.exe")
 }
 
 function Test-PowerPilotRunningStable {

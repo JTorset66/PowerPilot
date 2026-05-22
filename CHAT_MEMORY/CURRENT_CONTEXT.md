@@ -4,9 +4,9 @@ Last updated: 2026-05-11
 
 ## Active summary
 
-- PowerPilot v1.2 is the active development/release line.
-- Main source file: `PowerPilot_V1.2.pb`.
-- Build artifacts use the `PowerPilot_V1.2.YYMM.minute-of-month` filename line.
+- PowerPilot v1.3 is the active development/release line.
+- Main source file: `PowerPilot_V1.3.pb`.
+- Build artifacts use the `PowerPilot_V1.3` filename line.
 - v1.1 remains the prior public release line and historical release notes are kept in `RELEASE_NOTES_v1.1.md`.
 
 ## v1.1 battery work summary
@@ -42,7 +42,7 @@ Last updated: 2026-05-11
 
 ## documentation and map
 
-- `README.md`, `RELEASE_NOTES_v1.2.md`, and `FUNCTION_MAP.md` describe the current v1.2 application.
+- `README.md`, `RELEASE_NOTES_v1.3.md`, and `FUNCTION_MAP.md` describe the current v1.3 application.
 - `FUNCTION_MAP.md` maps the PureBasic source areas and helps future stale-code checks.
 - `STARTUP_CONTEXT.md`, `CHAT_MEMORY\LATEST_BUILD.md`, `CHAT_MEMORY\LATEST_INSTALL.md`, and `CHAT_MEMORY\INDEX.md` are the first files to check when resuming.
 

@@ -1,7 +1,7 @@
 # PowerPilot Learnings
 
 This file records design principles and debugging lessons agreed during PowerPilot work.
-Read it before changing `PowerPilot_V1.2.pb`, especially graph, logging, installer, DPI, or UI event behavior.
+Read it before changing `PowerPilot_V1.3.pb`, especially graph, logging, installer, DPI, or UI event behavior.
 
 ## Maintenance Rule
 

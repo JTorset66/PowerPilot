@@ -8,9 +8,9 @@ The three plans are:
 - `PowerPilot Balanced`
 - `PowerPilot Battery`
 
-PowerPilot follows the normal Windows power mode control. You use Windows to choose Best performance, Balanced, or Best power efficiency. PowerPilot then switches to the matching PowerPilot plan.
+PowerPilot can follow the normal Windows power mode control. You use Windows to choose Best performance, Balanced, or Best power efficiency. When `Use PowerPilot plans` is enabled, PowerPilot switches to the matching PowerPilot plan. When it is disabled, PowerPilot leaves standard Windows plans active.
 
-Older Windows power-plan screens may also list the three PowerPilot-owned plans because they are real local Windows schemes. That is expected. The normal Settings power mode choices remain efficiency, balanced, and maximum performance, and PowerPilot maps those modes to the matching plan while it is running.
+Older Windows power-plan screens may also list the three PowerPilot-owned plans because they are real local Windows schemes. That is expected. The normal Settings power mode choices remain efficiency, balanced, and maximum performance. When `Use PowerPilot plans` is enabled, PowerPilot maps those modes to the matching plan while it is running.
 
 ## First Use
 
@@ -18,9 +18,9 @@ Older Windows power-plan screens may also list the three PowerPilot-owned plans 
 2. Let setup finish creating or refreshing the PowerPilot plans.
 3. Look for PowerPilot in the Windows notification area.
 4. Open it from the tray icon or desktop shortcut when you want to inspect or tune it.
-5. Leave it running in the tray if you want automatic power-mode following.
+5. Leave it running in the tray if you want automatic power-mode following or local battery logging.
 
-PowerPilot does not require a helper service. Setup needs administrator approval to install into Program Files, but the post-install commands, startup entry, and tray app run as the normal user.
+PowerPilot does not require a helper service. Setup needs administrator approval to install into Program Files, but the post-install commands, startup entry, and tray app run as the normal user. Some setup and runtime work uses hidden command-line invocations of the same installed PowerPilot executable; these are local helper processes, not a separate service.
 
 ## What Each Tab Does
 
@@ -38,21 +38,26 @@ Use Overview to see the current state.
 
 Most users can leave these defaults enabled:
 
-- `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved plan settings, follows Windows power mode, and stays hidden until you open it.
+- `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
 - `Keep settings`
+- `Keep screen on`: asks Windows to keep the display awake while checked and nudges shortly before the current display timeout, without changing brightness.
 - `Show tips`
 - `Theme`: Windows, Light, or Dark.
 
+The behavior checkboxes in Overview and Battery Saver save after a short debounce so rapid on/off clicks settle to the final visible state.
+
 ### Plans
 
-Use Plans to tune the three PowerPilot plans.
+Use Plans to choose whether PowerPilot should actively use its plans and to tune the three PowerPilot plans.
+
+`Use PowerPilot plans` controls whether Windows power mode activates `PowerPilot Maximum`, `PowerPilot Balanced`, or `PowerPilot Battery`. Uncheck it to follow standard Windows plans only while PowerPilot keeps observing and logging.
 
 Select `Maximum`, `Balanced`, or `Battery`, change the values, then click `Save plan`.
 
 Plain meanings:
 
 - `Energy`: lower is faster, higher is more efficient.
-- `CPU boost`: Disabled saves power, Aggressive responds fastest.
+- `CPU boost`: Windows boost mode. Efficient modes reduce burst power; Aggressive responds fastest.
 - `Max CPU`: highest allowed CPU state as a percent.
 - `CPU MHz cap`: maximum CPU frequency. `0` means uncapped.
 - `Cooling`: Passive favors lower fan use and lower clocks. Active favors cooling.
@@ -63,13 +68,13 @@ There is a plugged-in column and a battery column because Windows can use differ
 
 Use Battery Saver to control Windows battery-saving behavior from PowerPilot while the app is running.
 
-- `Energy Saver`: `Automatic threshold` uses the configured battery percent. `Battery plan always` forces Energy Saver for the PowerPilot Battery plan.
+- `Energy Saver`: `Follow Windows` copies the saved normal Windows plan policy. `Automatic threshold` uses the configured battery percent. `Battery plan always` forces Energy Saver for the PowerPilot Battery plan.
 - `Turn on at`: Energy Saver battery threshold. Active only in `Automatic threshold` mode.
-- `Brightness`: controls whether PowerPilot writes the Windows Energy Saver brightness scale; unchecked leaves the Windows brightness value untouched.
+- `Brightness`: controls whether PowerPilot writes the Windows Energy Saver brightness scale; in `Follow Windows` mode the brightness policy is copied from the saved normal Windows plan.
 - `Throttle background`: asks Windows to slow safe background maintenance work in efficiency mode.
-- `Deep idle saver`: reduces hidden-tray wakeups to about 5 minutes, marks PowerPilot itself as background/EcoQoS while hidden, and uses deeper idle-friendly Battery plan settings.
+- `Deep idle saver`: reduces hidden-tray wakeups to about 5 minutes and marks PowerPilot itself as background/EcoQoS while hidden. The Battery plan is separate and uses deliberate slow battery-side CPU caps.
 - `Restore normal plan on exit`: switches back to the last non-PowerPilot Windows plan PowerPilot saw when the app exits.
-- `Low warning`, `Reserve`, `Low action`, `Critical`, and `Critical action`: Windows battery thresholds and actions written to PowerPilot-owned plans. Reserve is a warning level only; Windows does not expose a separate reserve action.
+- `Follow Windows levels`: copies low/reserve/critical battery levels from the saved normal Windows plan. When unchecked, `Low warning`, `Reserve`, and `Critical` write explicit levels to PowerPilot-owned plans. `Follow Windows` for Low/Critical actions copies the saved normal Windows plan action; Reserve is warning-only.
 
 ### Battery Graph
 
@@ -96,18 +101,18 @@ Use PowerPilot Log when you want details or a copyable CSV.
 
 The log can include:
 
-- battery samples
-- screen on, screen dim, and screen off
-- Energy Saver on/off rows when Windows toggles battery saver
-- built-in laptop screen brightness percent when Windows exposes it
-- sleep, wake, shutdown, startup, hibernate, and improper shutdown
-- app events such as PowerPilot start, exit, update close, and short status rows
+- `battery` sample rows for graph/history math
+- `event` rows for sleep, wake, shutdown, startup, hibernate, and improper shutdown markers
+- `app` rows for PowerPilot start, exit, update close, and short status messages
+- `screen` rows for screen on, dim, and off transitions
+- `energy` rows for Energy Saver on/off transitions
+- `test` rows for Battery Test, including comparison stages and measurement summaries
 
 Main settings:
 
 - `Log samples`: turn retained battery sample logging on or off.
 - `Log every`: how often a battery row is saved. Active only when `Log samples` is checked.
-- `Read every`: how often live battery data is read while the window is open. The default is 5 seconds; tray mode backs off to about 5 minutes.
+- `Read every`: how often detailed battery data is read while the window is open. The default is 60 seconds; cheap Windows status checks catch plug/charge changes between detailed reads, and tray mode backs off to about 5 minutes.
 - `Empty at`: the percent used as the empty point for PowerPilot estimates. It can be 0%; Windows low and critical battery behavior is on the Battery Saver tab.
 - `Full at`: the percent used as the full point for discharging estimates and the target for charging estimates.
 - `Use charge limit`: use the laptop charge limit instead of 100%.
@@ -129,7 +134,7 @@ Use Battery Stats for summaries.
 - `Latest Event`: last sleep, wake, shutdown, startup, hibernate, or improper shutdown event.
 - `Sleep/Off Loss`: battery lost across sleep, hibernate, shutdown, startup, or large missing-sample gaps.
 - `Today`: today's range, active battery time, active drain, wear, and cycles.
-- `Visible Log Columns`: hides or shows optional log columns, including average time, now/rate, Windows time, plugged-in state, battery watts, screen event, laptop brightness, and event rows including Energy Saver changes.
+- `Visible Log Columns`: hides or shows optional log columns, including average time, now/rate, Windows time, plugged-in state, battery watts, screen event, laptop brightness, and marker rows including app, screen, Energy Saver, and Battery Test entries.
 - `Battery Analysis`: when analysis last ran, retained rows/spans pulled, covered time interval, stable capacity, normal power, runtime, calibration, charging, and a local stats-helper note. `Refresh analysis` forces a fresh battery read/log row before rebuilding it.
 - `Export settings` and `Import settings`: manual settings backup and restore.
 
@@ -155,22 +160,23 @@ When plugged in, PowerPilot keeps the estimate active by using the current full-
 
 It is an estimate, not a hardware meter.
 
-The lower half explains how to read the numbers and gives a short idle-investigation checklist. It is useful when comparing tray-hidden, visible-window, screen-on, and screen-off behavior.
+The lower half explains how to read the numbers and gives a short idle-investigation checklist. It points you toward best same-brightness log rows, screen/Energy Saver/update/app rows, and a reboot-plus-idle retest when both standard Windows and PowerPilot plans sit about 1 W or more above a known good baseline.
 
 ### Battery Test
 
 Use Battery Test to monitor a battery run or vendor calibration workflow.
 
-- `Manual test`: starts a report and prompts you to unplug.
+- `Manual`: starts an unplug-only discharge report. Plugging in stops and resets the manual test.
+- `Compare`: runs an on-battery standard-Windows-vs-PowerPilot comparison with user-selectable Settle and Record minutes. The defaults are 5 minutes to settle and 10 minutes to record each plan, for a 30-minute quick run. The popup stage/countdown window includes seconds. During this comparison, PowerPilot keeps the screen on at the current brightness and nudges the display idle timer shortly before the active plan would dim or turn off the panel. The result records Energy Saver state and measured brightness for both halves, then adds a recommendation. If both halves are high compared with same-brightness best log rows, suspect display/GPU/platform idle drift instead of plan settings alone.
 - `Calibration`: waits for the charger, starts the saved drain helper target during plugged-in calibration discharge, stops load when charging starts, and saves a `.txt` report when charging reaches idle.
 - `Vendor calibration detected`: appears automatically when Windows reports plugged in and discharging.
 - `Charge recovery`: tracks charging back to the configured full target.
-- `Report and Log`: shows a short screen summary. `Open report` opens the latest saved Battery Test report. `Copy report` copies start/end percent, mWh moved, average watts, observed runtime, and capacity notes.
+- `Report and Log`: shows a short screen summary. `Open report` opens the latest saved Battery Test report. `Copy report` copies start/end percent, mWh moved, average watts, comparison results, observed runtime, and capacity notes.
 - `Calibration Drain Helper`: automatically targets a chosen drain time with filtered PI-style load changes about every 10 seconds, starting gently during plugged-in calibration discharge, and stops when charging starts. `Test mode` adds detailed controller rows for tuning runs.
 - Battery Test live stats refresh about once per second while that tab is selected. Other tabs keep the normal read interval.
 - While discharging, Battery Test estimates time to empty from current discharge watts so it reacts faster than the normal smoothed graph estimate.
 
-Battery Test writes clear `BATTERY TEST` rows into the retained PowerPilot Log. Saved reports live in `%APPDATA%\PowerPilot\reports`.
+Battery Test writes clear `BATTERY TEST` rows into the retained PowerPilot Log, including comparison stage changes, plan activation cycles, measurement start/end values, results, and the comparison recommendation. Saved reports live in `%APPDATA%\PowerPilot\reports`.
 
 ### About
 
@@ -215,15 +221,26 @@ The installer:
 - launches PowerPilot hidden in the tray after install
 - runs post-install commands and the tray app as the current user without UAC elevation
 - keeps existing user settings when that preference is enabled
-- installs newer stamped app versions side-by-side
+- installs newer versioned app builds side-by-side
 - writes `PowerPilot update close` when replacing a running copy
 - lets the newly installed app close older PowerPilot versions in the background
 - removes stale old versioned app files
-- creates missing PowerPilot plans and refreshes their CPU, battery, Energy Saver, and hidden platform policy during normal updates and hidden startup
+- creates missing PowerPilot plans and refreshes their CPU, battery, Energy Saver, and hidden platform policy during normal updates and hidden startup; the Battery plan uses a deliberate crawl profile while keeping PowerPilot's DC hibernate floor
 - checks that installer and cleanup helper processes have exited
 - supports repair and uninstall from Windows Apps/Programs
 
 The uninstaller removes installed files, the startup entry, PowerPilot-owned plans, and old prototype `Codex *` plans.
+
+## Hidden Local Helpers
+
+PowerPilot does not install a Windows service or a separate helper executable. Hidden helper work uses the same installed `PowerPilot_V*.exe`:
+
+- setup and update commands refresh plans, persist settings, register startup for the current user, log update close, and clean older versioned EXEs
+- `/startup` launches the normal tray app hidden after install or sign-in
+- the Plans tab can use a hidden same-user worker while plan follow is switching
+- the Process Handling popup can start one temporary elevated same-EXE helper after UAC approval; it handles `User slow` / `Keep off` actions while the popup is open, uses short-lived files under `%APPDATA%\PowerPilot`, and exits when the popup closes or after an idle timeout
+
+These helper invocations stay local and do not send telemetry.
 
 ## Privacy
 
@@ -233,7 +250,7 @@ PowerPilot does not send data to networked systems unless you or the operator se
 
 ## Notes
 
-- PowerPilot no longer uses helper executables.
+- PowerPilot no longer uses separate helper executables or a helper service; hidden helper work is done by command-line modes of the same installed app.
 - PowerPilot does not read live CPU temperature, fan speed, package watts, or live GPU telemetry.
 - Laptop brightness is sampled on normal battery rows, but skipped while the logged screen state is off.
 - PowerPilot manages only plans it owns.

@@ -1,6 +1,6 @@
 ﻿# Latest Build
 
-Generated: 2026-05-17 13:34:51 +02:00
+Generated: 2026-05-22 15:22:32 +02:00
 
 ## Result
 
@@ -9,20 +9,20 @@ Generated: 2026-05-17 13:34:51 +02:00
 
 ## Artifacts
 
-- .\build\PowerPilot_V1.2.2605.23851.exe
-  - Size: 1,197,568 bytes
-  - Last write time: 2026-05-17 13:34:49
-  - SHA-256: 95F771747271BE961F7BD345E3F4B950BA9A4F8DAE21991235ABB8BED6FAFE8A
-- .\build\PowerPilot_V1.2.2605.23851_Setup.exe
-  - Size: 2,464,272 bytes
-  - Last write time: 2026-05-17 13:34:51
-  - SHA-256: 3C9D01920D4EF256985A1BE7DD61EE08AF519D4120577CA5A3CDB32C1E4F115E
+- .\build\PowerPilot_V1.3.2605.31162.exe
+  - Size: 1,317,888 bytes
+  - Last write time: 2026-05-22 15:22:29
+  - SHA-256: 5689222B4FC839CC7AC3C53DAE4E0292359BCDFCD6D0CE270F512F3F259C5B43
+- .\build\PowerPilot_V1.3.2605.31162_Setup.exe
+  - Size: 2,492,211 bytes
+  - Last write time: 2026-05-22 15:22:31
+  - SHA-256: 75227F2A54F1104EB787924E58DF1D59DCBFBCEF14D9BBC18AF2237D7BA62DA6
 
 ## Snapshot
 
-- Archive: SNAPSHOTS\powerpilot-prebuild-2026-05-17_13-34-46.zip
-- Created: 2026-05-17 13:34:46
-- Source files captured: 47
+- Archive: SNAPSHOTS\powerpilot-prebuild-2026-05-22_15-22-24.zip
+- Created: 2026-05-22 15:22:24
+- Source files captured: 52
 
 ## Retention defaults
 
@@ -37,6 +37,6 @@ Generated: 2026-05-17 13:34:51 +02:00
 ## Feature reminders
 
 - PowerPilot keeps only the Maximum, Balanced, and Battery plans.
-- PowerPilot follows Windows power mode and maps it to Maximum, Balanced, or Battery.
+- PowerPilot optionally maps Windows power mode to Maximum, Balanced, or Battery.
 - PowerPilot no longer uses temperature, package-power telemetry, or helper executables.
 - GPU names come from Windows display adapter enumeration plus CPU-based iGPU resolution.

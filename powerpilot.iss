@@ -1,7 +1,7 @@
 #define AppName "PowerPilot"
-#define AppVersion "1.2.2605.23851"
-#define AppExeName "PowerPilot_V1.2.2605.23851.exe"
-#define AppSetupName "PowerPilot_V1.2.2605.23851_Setup.exe"
+#define AppVersion "1.3.2605.31162"
+#define AppExeName "PowerPilot_V1.3.2605.31162.exe"
+#define AppSetupName "PowerPilot_V1.3.2605.31162_Setup.exe"
 #define AppPublisher "Dofta"
 #define AppURL "https://github.com/JTorset66/PowerPilot"
 #define AppRunKey "PowerPilot"
@@ -25,7 +25,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 OutputDir=build
-OutputBaseFilename=PowerPilot_V1.2.2605.23851_Setup
+OutputBaseFilename=PowerPilot_V1.3.2605.31162_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -47,7 +47,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 WelcomeLabel1=Welcome to PowerPilot
-WelcomeLabel2=PowerPilot installs a local tray app that follows Windows power mode and starts hidden in the notification area.
+WelcomeLabel2=PowerPilot installs a local tray app that observes Windows power mode and starts hidden in the notification area.
 FinishedHeadingLabel=PowerPilot is ready
 FinishedLabelNoIcons=PowerPilot is installed and started hidden in the notification area. Open it from the tray icon or desktop shortcut. USER MANUAL, README, LICENSE, and THIRD-PARTY NOTICES are installed with the app.
 
@@ -201,10 +201,10 @@ begin
       'Review what setup will install before continuing.'
     );
 
-  AddFrontText('PowerPilot follows Windows power mode and keeps its owned plans aligned.', 0, 0, 210, 40, 9, False);
+  AddFrontText('PowerPilot can map Windows power mode to its owned plans.', 0, 0, 210, 40, 9, False);
   AddFrontText('Setup will:', 0, 52, 210, 18, 9, True);
   AddFrontText('- install the tray app and desktop shortcut' + #13 +
-               '- refresh Maximum, Balanced, and Battery plans' + #13 +
+               '- refresh PowerPilot plans when plan use is enabled' + #13 +
                '- enable startup for this Windows user' + #13 +
                '- start PowerPilot hidden in the tray', 0, 76, 210, 90, 9, False);
   AddFrontText('Administrator approval is only for installation. Runtime stays under the signed-in user.', 0, 178, 210, 42, 9, False);

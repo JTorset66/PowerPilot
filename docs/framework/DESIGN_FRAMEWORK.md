@@ -8,7 +8,7 @@ Use this as the design guide before changing large flows or rebuilding the app f
 
 PowerPilot should feel like a quiet Windows utility, not a large dashboard. It should stay local, understandable, and predictable:
 
-- Follow Windows power mode with three PowerPilot-owned plans.
+- Optionally map Windows power mode to three PowerPilot-owned plans.
 - Show the current power and battery state without hiding important uncertainty.
 - Record enough local history to explain battery behavior later.
 - Provide guided battery tests without pretending to control vendor firmware.
@@ -22,7 +22,7 @@ The application should be designed around workflows, not around which API produc
 The current implementation is mostly contained in one PureBasic source file:
 
 ```text
-PowerPilot_V1.2.pb
+PowerPilot_V1.3.pb
 ```
 
 That file currently owns:
