@@ -1,23 +1,23 @@
-﻿# PowerPilot Startup Context
+# PowerPilot Startup Context
 
-Last updated: 2026-05-22
+Last updated: 2026-12-22
 
 ## Verified build state
 
 - Source file compiled successfully: PowerPilot_V1.3.pb
-- Main build artifact verified: .\build\PowerPilot_V1.3.2605.31162.exe
-- Installer assembly verified: .\build\PowerPilot_V1.3.2605.31162_Setup.exe
+- Main build artifact verified: .\build\PowerPilot_V1.3.2612.31462.exe
+- Installer assembly verified: .\build\PowerPilot_V1.3.2612.31462_Setup.exe
 
 Latest verified artifact details:
 
-- .\build\PowerPilot_V1.3.2605.31162.exe
-  - Size: 1,317,888 bytes
-  - Last write time: 2026-05-22 15:22:29
-  - SHA-256: 5689222B4FC839CC7AC3C53DAE4E0292359BCDFCD6D0CE270F512F3F259C5B43
-- .\build\PowerPilot_V1.3.2605.31162_Setup.exe
-  - Size: 2,492,211 bytes
-  - Last write time: 2026-05-22 15:22:31
-  - SHA-256: 75227F2A54F1104EB787924E58DF1D59DCBFBCEF14D9BBC18AF2237D7BA62DA6
+- .\build\PowerPilot_V1.3.2612.31462.exe
+  - Size: 1,327,616 bytes
+  - Last write time: 2026-12-22 20:22:35
+  - SHA-256: 3E103B9AC28577A016814C8FA7FCD15A12940A09205912955D680F82A1CFB051
+- .\build\PowerPilot_V1.3.2612.31462_Setup.exe
+  - Size: 2,495,854 bytes
+  - Last write time: 2026-12-22 20:22:37
+  - SHA-256: 293636DF0680D2F9A74DCE05D23556076E92BB1F2698471E392943D2951A0B43
 
 ## Current feature notes
 
@@ -40,9 +40,7 @@ Latest verified artifact details:
 
 ## Latest snapshot
 
-- Archive: SNAPSHOTS\powerpilot-prebuild-2026-05-22_15-22-24.zip
-- Created: 2026-05-22 15:22:24
-- Source files captured: 52
+- Snapshot was skipped for this run.
 
 ## Where to look first on a new startup
 

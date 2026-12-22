@@ -7,6 +7,7 @@ This map describes the current `PowerPilot_V1.3.pb` source layout so stale code 
 `PowerPilot_V1.3.pb` remains the compile entry point. Heavy regions are split into `XIncludeFile` units at their original source positions so procedure order stays behavior-neutral:
 
 - `PowerPilot_BatteryTest.pb` - Battery Test, calibration, CPU drain helper, and plan comparison workflows.
+- `PowerPilot_BlankScreen.pb` handles the Windows Blank screen saver, per-plan AC and DC display timers, and local recovery data for the Overview checkbox.
 - `PowerPilot_PlanProcessPowerApi.pb` - Windows power APIs, `powercfg` plan management, managed-plan install/apply logic, process sampling, and EcoQoS throttling.
 - `PowerPilot_ThemeAndPopups.pb` - UI scaling helpers, theme drawing, dark/light popup theming, process popup chrome, and view-scale refresh.
 - `PowerPilot_DisplayAndGraph.pb` - PowerPilot Log preview, Overview panels, Power Use details, Battery display refresh, and Battery Graph canvas drawing.

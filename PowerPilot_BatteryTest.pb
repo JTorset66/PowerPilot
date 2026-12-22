@@ -700,7 +700,7 @@ Procedure ScheduleScreenAwakeNudgeTimer()
     ProcedureReturn
   EndIf
   RemoveWindowTimer(#WindowMain, #TimerScreenAwakeNudge)
-  If gSettings\KeepScreenAwake And gScreenAwakeDisplayNudgeInterval > 0
+  If gSettings\KeepScreenAwake And Not gBlankScreen And gScreenAwakeDisplayNudgeInterval > 0
     AddWindowTimer(#WindowMain, #TimerScreenAwakeNudge, gScreenAwakeDisplayNudgeInterval * 1000)
   EndIf
 EndProcedure
@@ -712,14 +712,14 @@ Procedure RefreshScreenAwakeDisplayNudgeTiming()
 EndProcedure
 
 Procedure NudgeScreenAwakeDisplayIdle()
-  If gSettings\KeepScreenAwake = #False
+  If gSettings\KeepScreenAwake = #False Or gBlankScreen
     ProcedureReturn
   EndIf
   RefreshScreenAwakeDisplayNudgeTiming()
 EndProcedure
 
 Procedure ApplyScreenAwakeRuntime(logChange.i = #False)
-  Protected requested.i = Bool(gSettings\KeepScreenAwake)
+  Protected requested.i = Bool(gSettings\KeepScreenAwake And Not gBlankScreen)
   If requested
     If gScreenAwakeActive = #False
       gScreenAwakeActive = #True

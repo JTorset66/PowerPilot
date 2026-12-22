@@ -1,7 +1,7 @@
 #define AppName "PowerPilot"
-#define AppVersion "1.3.2605.31162"
-#define AppExeName "PowerPilot_V1.3.2605.31162.exe"
-#define AppSetupName "PowerPilot_V1.3.2605.31162_Setup.exe"
+#define AppVersion "1.3.2612.31462"
+#define AppExeName "PowerPilot_V1.3.2612.31462.exe"
+#define AppSetupName "PowerPilot_V1.3.2612.31462_Setup.exe"
 #define AppPublisher "Dofta"
 #define AppURL "https://github.com/JTorset66/PowerPilot"
 #define AppRunKey "PowerPilot"
@@ -25,7 +25,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 OutputDir=build
-OutputBaseFilename=PowerPilot_V1.3.2605.31162_Setup
+OutputBaseFilename=PowerPilot_V1.3.2612.31462_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -452,19 +452,9 @@ begin
     Sleep(200);
   end
   else begin
-    SetInstallStatus('Copying new PowerPilot files. Older tray versions will close after launch.');
+    SetInstallStatus('Copying new PowerPilot files. Older tray versions will close before launch.');
     Log('No same-version exe exists; skipping pre-copy app close.');
   end;
-end;
-
-procedure RunAsOriginalUserNoWait(const FileName, Params: string);
-var
-  ResultCode: Integer;
-begin
-  if ExecAsOriginalUser(FileName, Params, '', SW_HIDE, ewNoWait, ResultCode) then
-    Log(Format('Started as original user: %s %s', [FileName, Params]))
-  else
-    Log(Format('Failed to start as original user: %s %s', [FileName, Params]));
 end;
 
 procedure RefreshDesktopIconState;
@@ -526,12 +516,14 @@ begin
 
     ssDone:
       begin
-        SetFinalInstallProgress('Closing older PowerPilot versions in the background...', 99);
+        SetFinalInstallProgress('Closing older PowerPilot versions...', 99);
         if RunAsOriginalUserAndWait(ExpandConstant('{app}\{#AppExeName}'), '/log-update-close-if-powerpilot-running') = 0 then
           Log('Running PowerPilot copy reported update close to the PowerPilot log.')
         else
-          Log('No running PowerPilot copy reported an update close before background cleanup.');
-        RunAsOriginalUserNoWait(ExpandConstant('{app}\{#AppExeName}'), '/cleanup-old-versions');
+          Log('No running PowerPilot copy reported an update close before cleanup.');
+        { The old tray process must release the single-instance mutex before /startup. }
+        if RunAsOriginalUserAndWait(ExpandConstant('{app}\{#AppExeName}'), '/cleanup-old-versions') <> 0 then
+          Log('Older version cleanup reported a failure. Trying tray startup anyway.');
         SetFinalInstallProgress('Starting PowerPilot hidden in the notification area...', 100);
         StartInstalledPowerPilot();
         SetInstallStatus('PowerPilot is installed and running hidden in the tray.');

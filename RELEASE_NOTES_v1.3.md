@@ -2,7 +2,27 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build: `v1.3.2605.31162`.
+Current release build: `v1.3.2612.31462`.
+
+## Blank & stay on
+
+Choose **Overview → Blank & stay on** to use the Windows Blank screen saver while keeping the monitor powered. The option keeps your existing delay and sign-in requirement. It uses 15 minutes if no delay is set.
+
+- Prevents idle and lock display shutoff on all three PowerPilot plans, on AC and battery.
+- Pauses pointer nudges from **Keep screen on** so the screen saver can run.
+- Restores the previous screen saver and display timers when cleared.
+- Setup now waits for the previous tray app to close before starting the new version.
+
+Sleep and lid settings still apply. A powered display uses more battery than a switched-off display.
+
+## Windows x64 downloads
+
+Use `PowerPilot_V1.3.2612.31462_Setup.exe` for installation or upgrade. The standalone executable and SHA-256 files are also included. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.31462_Setup.exe` | `293636df0680d2f9a74dce05d23556076e92bb1f2698471e392943d2951a0b43` |
+| `PowerPilot_V1.3.2612.31462.exe` | `3e103b9ac28577a016814c8fa7fcd15a12940a09205912955d680f82a1cfb051` |
 
 ## Highlights
 
@@ -52,7 +72,7 @@ Current release build: `v1.3.2605.31162`.
 - Executable pattern: `PowerPilot_V1.3.YYMM.minute-of-month.exe`
 - Installer pattern: `PowerPilot_V1.3.YYMM.minute-of-month_Setup.exe`
 
-## Final Local Artifacts
+## Previous build artifacts (May 2026)
 
 - `PowerPilot_V1.3.2605.31162.exe`
   - SHA-256: `5689222B4FC839CC7AC3C53DAE4E0292359BCDFCD6D0CE270F512F3F259C5B43`

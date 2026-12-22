@@ -41,6 +41,8 @@ Useful settings:
 - `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
 - `Keep settings` keeps your PowerPilot settings during reinstall or update.
 - `Keep screen on` asks Windows to keep the display awake while checked. PowerPilot also nudges the display idle timer shortly before the current plan would dim or turn the screen off, without changing your brightness.
+- `Blank & stay on` selects the Windows Blank screen saver for your account. It keeps your existing delay (15 minutes if unset) and sign-in requirement. It sets display-off timers to Never on all three PowerPilot plans, including while locked, on AC and battery. It pauses `Keep screen on` so simulated mouse movement cannot dismiss the saver. Sleep, lid actions and monitor firmware still apply. This uses more power than switching the display off.
+  Uncheck it to restore the previous saver and timers. This setting survives exiting the app. PowerPilot keeps restore data in `blank-screen.ini` under the current user's PowerPilot settings folder, outside exported settings. Standard Windows plans keep their own display timers.
 - `Show tips` enables hover explanations in the app.
 - `Theme` can follow the Windows app theme or force PowerPilot to Light or Dark.
 
@@ -277,7 +279,7 @@ The installer:
 - keeps user settings during reinstall when the app preference is enabled
 - installs newer versioned builds side-by-side
 - writes a `PowerPilot update close` app-log row when replacing a running copy
-- lets the newly launched app close older `PowerPilot_V*.exe` versions in the background
+- waits for older tray versions to close before launching the new instance
 - removes stale versioned app files after install
 - creates missing PowerPilot-owned plans and refreshes their current CPU, battery, Energy Saver, and hidden platform policy during normal updates and hidden startup without deleting existing plan GUIDs
 - checks after install that setup and cleanup processes have exited

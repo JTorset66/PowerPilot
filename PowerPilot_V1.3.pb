@@ -25,7 +25,7 @@ EnableExplicit
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.3.2605.31162"
+#AppVersion$         = "1.3.2612.31462"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
@@ -438,6 +438,7 @@ Enumeration 200
   #GadgetAutoStart
   #GadgetKeepSettings
   #GadgetKeepScreenAwake
+  #GadgetBlankScreen
   #GadgetThrottleMaintenance
   #GadgetDeepIdleSaver
   #GadgetEnergySaverMode
@@ -1022,6 +1023,7 @@ Global gThrottleRequestedEnabled.i
 Global gDeepIdleApplyPending.i
 Global gDeepIdleRequestedEnabled.i
 Global gScreenAwakeApplyPending.i
+Global gBlankScreen.i
 Global gScreenAwakeRequestedEnabled.i
 Global gScreenAwakeActive.i
 Global gScreenAwakeLastDisplayNudge.q
@@ -1384,6 +1386,7 @@ Declare.i CreateManagedPlansFromBase(baseGuid$, forceRebase.i = #False)
 Declare.i CleanupManagedPlans()
 Declare.i ApplyBatterySleepFloorToManagedPlans()
 Declare.i ApplyEnergySaverPolicyToManagedPlans()
+Declare.i ApplyBlankScreenTimers(schemeGuid$, enable.i)
 Declare TrySetSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, value.i)
 Declare.i PreserveCurrentBrightnessForScheme(schemeGuid$, brightness.i = -1)
 Declare.s PreferredNormalPowerPlanGuid()
@@ -5809,6 +5812,7 @@ EndProcedure
 
 ; powercfg wrappers keep all plan manipulation in one place.
 XIncludeFile "PowerPilot_PlanProcessPowerApi.pb"
+XIncludeFile "PowerPilot_BlankScreen.pb"
 
 XIncludeFile "PowerPilot_ThemeAndPopups.pb"
 
@@ -6538,6 +6542,9 @@ EndProcedure
 
 ; Installer/uninstaller helper for removing user settings when requested.
 Procedure.i CleanupSettingsData()
+  If gBlankScreen And SetBlankScreen(#False) = #False
+    ProcedureReturn #False ; Keep the recovery file if Windows refused a restore.
+  EndIf
   SetStartupRegistry(#False)
   If FileSize(SettingsDirectory()) = -2
     ProcedureReturn DeleteDirectory(SettingsDirectory(), "", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
@@ -7125,7 +7132,7 @@ Procedure ApplySettingsToGui()
   SetGadgetState(#GadgetAutoStart, Bool(gSettings\AutoStartWithApp))
   If IsGadget(#GadgetUsePowerPilotPlans) : SetGadgetState(#GadgetUsePowerPilotPlans, Bool(gSettings\UsePowerPilotPlans)) : EndIf
   SetGadgetState(#GadgetKeepSettings, Bool(gSettings\KeepSettingsOnReinstall))
-  If IsGadget(#GadgetKeepScreenAwake) : SetGadgetState(#GadgetKeepScreenAwake, Bool(gSettings\KeepScreenAwake)) : EndIf
+  RefreshBlankScreenControls()
   SetGadgetState(#GadgetThrottleMaintenance, Bool(gSettings\ThrottleMaintenance))
   SetGadgetState(#GadgetDeepIdleSaver, Bool(gSettings\DeepIdleSaver))
   If IsGadget(#GadgetEnergySaverMode) : SetGadgetState(#GadgetEnergySaverMode, ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)) : EndIf
@@ -8101,6 +8108,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetAutoStart, "Start PowerPilot with Windows in the tray.")
     SetTip(#GadgetKeepSettings, "Keep PowerPilot settings and edited plans during reinstall or update.")
     SetTip(#GadgetKeepScreenAwake, "Keep the display awake while checked. PowerPilot asks Windows to prevent dim/off and nudges only near the current display timeout.")
+    SetTip(#GadgetBlankScreen, "Use Windows Blank at your screen saver delay (15 minutes if unset). Keep PowerPilot displays powered, even when locked. Sleep still applies. Uncheck to restore.")
     SetTip(#GadgetThemeMode, "Use the Windows app theme, or force PowerPilot light or dark.")
     SetTip(#GadgetThrottleMaintenance, "Ask Windows to slow safe background maintenance. On PowerPilot Battery with Energy Saver on, also auto-throttle background processes using more than 1% CPU.")
     SetTip(#GadgetDeepIdleSaver, "In tray mode, reduce hidden refresh work and tune the Battery plan for deeper idle.")
@@ -8258,6 +8266,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetAutoStart, "")
     SetTip(#GadgetKeepSettings, "")
     SetTip(#GadgetKeepScreenAwake, "")
+    SetTip(#GadgetBlankScreen, "")
     SetTip(#GadgetThrottleMaintenance, "")
     SetTip(#GadgetDeepIdleSaver, "")
     SetTip(#GadgetEnergySaverMode, "")
@@ -8923,6 +8932,20 @@ Procedure HandleAction(gadget.i)
     Case #GadgetKeepScreenAwake
       SaveScreenAwakeModeFromGui()
 
+    Case #GadgetBlankScreen
+      RunQueuedScreenAwakeModeChange()
+      If SetBlankScreen(Bool(GetGadgetState(#GadgetBlankScreen)))
+        If gBlankScreen
+          LogAction("Blank screen enabled. Display power stays on until sleep.")
+        Else
+          LogAction("Previous screen saver and display timers restored.")
+        EndIf
+      Else
+        MessageRequester(#AppName$, "Windows could not apply all screen settings. Check your screen saver and power plans. If still checked, uncheck to retry restoration.", #PB_MessageRequester_Warning)
+      EndIf
+      RefreshBlankScreenControls()
+      ApplyScreenAwakeRuntime()
+
     Case #GadgetThrottleMaintenance
       SaveThrottleModeFromGui()
 
@@ -9273,6 +9296,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   CheckBoxGadget(#GadgetKeepScreenAwake, 552, 400, 144, 20, "Keep screen on")
   TextGadget(#PB_Any, 394, 430, 48, 20, "Theme:")
   ComboBoxGadget(#GadgetThemeMode, 446, 426, 96, 24)
+  CheckBoxGadget(#GadgetBlankScreen, 552, 428, 156, 20, "Blank && stay on")
 
   ; Plans tab: fixed three-plan editor. Manual plan activation is intentionally
   ; not exposed; Windows power mode decides which plan is active.
@@ -9847,6 +9871,7 @@ If CountProgramParameters() > 0 And LCase(ProgramParameter(0)) = "/process-eco-w
   If RunProcessEcoWorker() : End 0 : Else : End 1 : EndIf
 EndIf
 LoadSettings()
+gBlankScreen = BlankScreenEnabled()
 gSelectedPlan = PlanIndexByName(gSettings\LastPlan)
 If gSelectedPlan < 0 : gSelectedPlan = 1 : EndIf
 

@@ -223,6 +223,21 @@ Overview settings:
   current plan would dim or turn the screen off. It does not change the
   current brightness.
 
+- Blank & stay on
+  Select this on Overview to let the display go black without switching
+  it off. Move the mouse or press a key to return. Windows still requires
+  sign-in if you had that enabled. To change the delay, open Screen Saver
+  Settings in Windows. PowerPilot uses 15 minutes if no delay is set.
+
+  Blank applies to your Windows account. PowerPilot sets the normal and
+  locked display timers to Never for its three plans on AC and battery.
+  It pauses Keep screen on so pointer nudges do not interrupt the saver.
+  This uses more battery power. Sleep can still turn the screen off,
+  particularly on the Battery plan. Other Windows plans keep their timers.
+
+  This choice survives Exit. Clear it to restore your previous saver and
+  display timers. The local blank-screen.ini file holds the restore data.
+
 - Show tips
   Enables or disables hover tooltips.
 

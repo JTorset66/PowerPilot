@@ -41,6 +41,7 @@ Most users can leave these defaults enabled:
 - `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
 - `Keep settings`
 - `Keep screen on`: asks Windows to keep the display awake while checked and nudges shortly before the current display timeout, without changing brightness.
+- `Blank & stay on` uses the Windows Blank screen saver and keeps the display powered on PowerPilot plans, even when locked. The existing screen saver delay and sign-in requirement stay in effect. Clearing the box restores the previous settings. Sleep still applies.
 - `Show tips`
 - `Theme`: Windows, Light, or Dark.
 
@@ -223,7 +224,7 @@ The installer:
 - keeps existing user settings when that preference is enabled
 - installs newer versioned app builds side-by-side
 - writes `PowerPilot update close` when replacing a running copy
-- lets the newly installed app close older PowerPilot versions in the background
+- waits for older PowerPilot versions to close before starting the new tray app
 - removes stale old versioned app files
 - creates missing PowerPilot plans and refreshes their CPU, battery, Energy Saver, and hidden platform policy during normal updates and hidden startup; the Battery plan uses a deliberate crawl profile while keeping PowerPilot's DC hibernate floor
 - checks that installer and cleanup helper processes have exited

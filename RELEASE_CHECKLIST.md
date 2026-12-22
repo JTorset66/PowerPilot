@@ -31,6 +31,8 @@ Use this checklist for public PowerPilot releases.
 - If signing is available, sign and verify the executable and installer before release.
 - Test-launch the built executable on Windows.
 - Test-install the built installer on Windows.
+- Upgrade from a running older tray version and check that one new instance starts automatically.
+- Toggle `Blank & stay on` on Overview. Run `.\tests\blank-screen-check.ps1` with all three plans installed. Verify that disabling the option restores the previous saver and timers, then return it to the user's choice.
 - Confirm the installer "Read Included Files" page opens the README, license, and third-party notices.
 - Confirm the app starts in the tray after install.
 - Confirm reinstall/repair closes older running `PowerPilot_V*.exe` processes and leaves only the current app executable in `Program Files\PowerPilot`.

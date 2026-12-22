@@ -1679,8 +1679,10 @@ Procedure.i ConfigurePlatformPowerPolicy(planName$, schemeGuid$)
       TrySetSchemeValue(schemeGuid$, #False, #PciExpressSubgroup$, #PciExpressLinkStateSetting$, #PciExpressLinkMaximum)
       TrySetSchemeValue(schemeGuid$, #True, #DiskSubgroup$, #DiskIdleSetting$, #BatteryPlanDiskSeconds)
       TrySetSchemeValue(schemeGuid$, #False, #DiskSubgroup$, #DiskIdleSetting$, #BatteryPlanDiskSeconds)
-      TrySetSchemeValue(schemeGuid$, #True, #DisplaySubgroup$, #DisplayIdleSetting$, #BatteryPlanDisplayAcSeconds)
-      TrySetSchemeValue(schemeGuid$, #False, #DisplaySubgroup$, #DisplayIdleSetting$, #BatteryPlanDisplayDcSeconds)
+      If Not gBlankScreen
+        TrySetSchemeValue(schemeGuid$, #True, #DisplaySubgroup$, #DisplayIdleSetting$, #BatteryPlanDisplayAcSeconds)
+        TrySetSchemeValue(schemeGuid$, #False, #DisplaySubgroup$, #DisplayIdleSetting$, #BatteryPlanDisplayDcSeconds)
+      EndIf
       TrySetSchemeValue(schemeGuid$, #True, #SleepSubgroup$, #SleepIdleSetting$, #BatteryPlanSleepAcSeconds)
       TrySetSchemeValue(schemeGuid$, #False, #SleepSubgroup$, #SleepIdleSetting$, #BatteryPlanSleepDcSeconds)
       TrySetSchemeValue(schemeGuid$, #True, #SleepSubgroup$, #HibernateIdleSetting$, 0)
@@ -1767,6 +1769,9 @@ Procedure.i ConfigureScheme(*plan.PlanDefinition, schemeGuid$)
   ConfigureBatterySleepFloor(schemeGuid$)
   ConfigureEnergySaverPolicy(*plan\Name, schemeGuid$)
   ConfigurePlatformPowerPolicy(*plan\Name, schemeGuid$)
+  If gBlankScreen And ApplyBlankScreenTimers(schemeGuid$, #True) = #False
+    ProcedureReturn #False
+  EndIf
 
   ; Profile-specific hidden boost/ramp tuning. These calls are optional because
   ; many firmware packages hide or omit some aliases.
