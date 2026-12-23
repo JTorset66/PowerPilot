@@ -2,24 +2,32 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build **v1.3.2612.32483**.
+Current release build **v1.3.2612.32505**.
+
+## Centered pages and rounded sections
+
+- All nine tabs now center their content as a group. Labels stay aligned with their fields as sections move between one and two columns.
+- Rounded page borders, finer section outlines and subtle shading separate groups in both light and dark themes. A blue underline marks the active tab.
+- Resizing keeps your chosen **Zoom** level. The graph and log can use extra width on larger displays.
+
+Both GUI test runs passed 288 layouts each, including checks for overlapping sections and controls outside their borders. Scrolling over the graph and closed dropdowns still moves the page without changing settings.
+
+## Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32505_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32505_Setup.exe` | `a7a786612b04e54784592745301b3de06ae16792b2ccb77404cc9bd9e6490c11` |
+| `PowerPilot_V1.3.2612.32505.exe` | `660e14b60902d5ba52a979e6a8846525848b1fac0198359019a60adbfd89e9f3` |
+
+[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## Scroll over the battery graph
 
 The mouse wheel now scrolls the Graph page even when the pointer is over the chart. Scrolling leaves the zoom, history range and markers unchanged. To change the time range, open **History** and select a range.
 
 At 125% zoom, the chart and surrounding page scrolled the same distance in both directions. Both GUI test runs passed the graph check, ten dropdown checks and 288 layout checks.
-
-## Windows x64 downloads
-
-Run `PowerPilot_V1.3.2612.32483_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
-
-| File | SHA-256 |
-| --- | --- |
-| `PowerPilot_V1.3.2612.32483_Setup.exe` | `232f4927ceb2972720e0097e8e988ac5fc44cae0d9d5251480a1c38e09dedb1e` |
-| `PowerPilot_V1.3.2612.32483.exe` | `834ff95107acad2d5ab12327578cadb54460a0d8ccd9619573bd20173dd10dbe` |
-
-[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## Scroll without changing settings
 

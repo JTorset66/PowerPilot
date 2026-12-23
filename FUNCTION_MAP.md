@@ -8,9 +8,9 @@ This map describes the current `PowerPilot_V1.3.pb` source layout so stale code 
 
 - `PowerPilot_BatteryTest.pb` - Battery Test, calibration, CPU drain helper, and plan comparison workflows.
 - `PowerPilot_BlankScreen.pb` opens Windows screen saver settings and manages display timers, local recovery data and legacy Blank backups.
-- `PowerPilot_TabLayout.pb` builds and reflows all nine pages in logical units. `ApplyMainWindowLayoutScale` tracks viewport, DPI and saved zoom separately. `ChangeTabZoom` handles the Overview combo box.
+- `PowerPilot_TabLayout.pb` builds and reflows all nine pages in logical units. `ApplyMainWindowLayoutScale` tracks viewport, DPI and saved zoom separately. `ChangeTabZoom` handles the Overview combo box. `LayoutTabViewport` centers the content and `PositionTabFrames` records the page and section bounds.
 - `PowerPilot_PlanProcessPowerApi.pb` - Windows power APIs, `powercfg` plan management, managed-plan install/apply logic, process sampling, and EcoQoS throttling.
-- `PowerPilot_ThemeAndPopups.pb` - UI scaling helpers, theme drawing, dark/light popup theming, process popup chrome, and view-scale refresh.
+- `PowerPilot_ThemeAndPopups.pb` draws native tab captions with `PaintPanelTabs` and rounded page and section borders with `PaintTabSurface`. It also handles UI scaling, popup themes and view refresh.
 - `PowerPilot_DisplayAndGraph.pb` - PowerPilot Log preview, Overview panels, Power Use details, Battery display refresh, and Battery Graph canvas drawing.
 - `PowerPilot_ProcessHandlingCanvas.pb` - Custom Process Handling table drawing, hit testing, action checkbox display, observed status display, divider row, and wheel scrolling.
 

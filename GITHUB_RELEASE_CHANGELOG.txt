@@ -4,6 +4,27 @@ Keep this file as the copy/paste source for GitHub Releases. Add new releases at
 
 ---
 
+## PowerPilot v1.3.2612.32505
+
+### Centered pages and rounded sections
+
+- All nine tabs now center their content as a group. Labels stay aligned with their fields as sections move between one and two columns.
+- Rounded page borders, finer section outlines and subtle shading separate groups in both light and dark themes. A blue underline marks the active tab.
+- Resizing keeps your chosen **Zoom** level. The graph and log can use extra width on larger displays.
+
+Both GUI test runs passed 288 layouts each, including checks for overlapping sections and controls outside their borders. Scrolling over the graph and closed dropdowns still moves the page without changing settings.
+
+### Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32505_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32505_Setup.exe` | `a7a786612b04e54784592745301b3de06ae16792b2ccb77404cc9bd9e6490c11` |
+| `PowerPilot_V1.3.2612.32505.exe` | `660e14b60902d5ba52a979e6a8846525848b1fac0198359019a60adbfd89e9f3` |
+
+---
+
 ## PowerPilot v1.3.2612.32483
 
 ### Scroll over the battery graph

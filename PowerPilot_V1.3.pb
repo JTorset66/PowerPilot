@@ -25,7 +25,7 @@ EnableExplicit
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.3.2612.32483"
+#AppVersion$         = "1.3.2612.32505"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
@@ -313,7 +313,6 @@ EnableExplicit
 #LVS_NOCOLUMNHEADER = $4000
 #TCS_FLATBUTTONS = $0008
 #TCS_BUTTONS = $0100
-#TCS_OWNERDRAWFIXED = $2000
 #ODS_SELECTED = $0001
 #DT_CENTER = $00000001
 #DT_VCENTER = $00000004
@@ -400,11 +399,6 @@ EndEnumeration
 ; dispatch. Keep this list aligned with CreateMainWindow and HandleAction.
 Enumeration 200
   #GadgetPanel
-  #GadgetDarkTabBar
-  #GadgetDarkPanelTopBorder
-  #GadgetDarkPanelLeftBorder
-  #GadgetDarkPanelRightBorder
-  #GadgetDarkPanelBottomBorder
   #GadgetCpuInfo
   #GadgetGpuInfo
   #GadgetOverviewDisplay
@@ -962,19 +956,14 @@ EndStructure
 Structure ThemeFrameLayout
   Gadget.i
   Page.i
-  Divider.i
+  Bounds.RECT
 EndStructure
 
-Structure PowerPilotDrawItemStruct
-  CtlType.l
-  CtlID.l
-  itemID.l
-  itemAction.l
-  itemState.l
-  hwndItem.i
-  hDC.i
-  rcItem.RECT
-  itemData.i
+Structure TabPageSurface
+  Pane.i
+  Host.i
+  Bounds.RECT
+  Inset.i
 EndStructure
 
 ; Fixed plans and application state.
@@ -1025,8 +1014,6 @@ Global gLastWindowDisplayPrepareTick.q
 ; every child window from those stable coordinates to avoid cumulative drift.
 Global gFontUi.i
 Global gFontBold.i
-Global gFontTab.i
-Global gTabFontSize.i
 Global gUiFontSize.i
 Global gUiScale.d = 1.0
 Global gLayoutZoom.i
@@ -1038,6 +1025,9 @@ Global gThemeInitialized.i
 Global gThemeDarkActive.i
 Global gThemeBackBrush.i
 Global gThemeFieldBackBrush.i
+Global gThemeSectionBrush.i, gThemeSectionColor.i, gThemePageColor.i
+Global gThemePageEdge.i, gThemeSectionEdge.i, gThemeRuleColor.i, gThemeShadowColor.i
+Global Dim gTabSurfaces.TabPageSurface(9)
 Global gThemeBackColor.i = RGB(240, 240, 240)
 Global gThemeFieldBackColor.i = RGB(255, 255, 255)
 Global gThemeTextColor.i = RGB(0, 0, 0)
@@ -1045,7 +1035,6 @@ Global gThemeSubtleTextColor.i = RGB(70, 70, 70)
 Global gThemeDisabledTextColor.i = RGB(120, 120, 120)
 Global gThemeBorderColor.i = RGB(160, 160, 160)
 Global gThemeAccentColor.i = RGB(0, 95, 184)
-Global gThemeTabSelectedColor.i = RGB(255, 255, 255)
 Global gThemeTabRestColor.i = RGB(245, 245, 245)
 Global gPowrProfLibrary.i
 Global gPowerApiTried.i
@@ -7212,7 +7201,7 @@ EndProcedure
 
 Procedure DrawPlanFollowSpinner()
   LayoutPlanFollowSpinner()
-  DrawSpinnerCanvas(#GadgetPlanFollowBusy, gPlanFollowSpinnerIndex)
+  DrawSpinnerCanvas(#GadgetPlanFollowBusy, gPlanFollowSpinnerIndex, gThemeSectionColor)
 EndProcedure
 
 Procedure PlanFollowBusyPulse(text$ = "")
@@ -8262,7 +8251,6 @@ Procedure ApplyToolTips()
 
   If enabled
     SetTip(#GadgetPanel, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
-    SetTip(#GadgetDarkTabBar, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
     SetTip(gIntroOverview, "Choose any screen saver in Windows. This setting changes display-off timers only on PowerPilot plans.")
     SetTip(gFrameProcessor, "Concise CPU, graphics, and display summary.")
     SetTip(#GadgetCpuInfo, "Local CPU identity, core count, and memory.")
@@ -8425,7 +8413,6 @@ Procedure ApplyToolTips()
     SetTip(#GadgetExit, "Exit PowerPilot and remove the tray icon.")
   Else
     SetTip(#GadgetPanel, "")
-    SetTip(#GadgetDarkTabBar, "")
     SetTip(gIntroOverview, "")
     SetTip(gFrameProcessor, "")
     SetTip(#GadgetCpuInfo, "")
@@ -9055,10 +9042,9 @@ Procedure ShutdownForUpdate()
   End
 EndProcedure
 
-; Both native and custom tabs must refresh the same on-demand views.
+; Refresh on-demand views when the native tab selection changes.
 Procedure RefreshSelectedTab()
   ApplyMainWindowLayoutScale()
-  DrawDarkTabBar()
   RefreshActiveTimer()
   Select GetGadgetState(#GadgetPanel)
     Case #TabPowerPilotLog
@@ -9075,19 +9061,9 @@ EndProcedure
 ; Central gadget event dispatcher.
 Procedure HandleAction(gadget.i)
   Protected row.i
-  Protected tabIndex.i
   Select gadget
     Case #GadgetPanel
       RefreshSelectedTab()
-
-    Case #GadgetDarkTabBar
-      If EventType() = #PB_EventType_LeftButtonDown
-        tabIndex = DarkTabIndexAt(GetGadgetAttribute(#GadgetDarkTabBar, #PB_Canvas_MouseX))
-        If tabIndex >= 0
-          SetGadgetState(#GadgetPanel, tabIndex)
-          RefreshSelectedTab()
-        EndIf
-      EndIf
 
     Case #GadgetPlanList
       row = GetGadgetState(#GadgetPlanList)
@@ -9294,7 +9270,6 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
   Protected screenEvent$
   Protected energySaverState.i
   Protected closeForAppRestart.i
-  Protected *draw.DrawItemStruct
   Select message
     Case #WM_ENTERSIZEMOVE
       gSizingMainWindow = #True
@@ -9302,14 +9277,6 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
       ; A drag can queue many resize events. Lay out the final client area once.
       gSizingMainWindow = #False
       PostEvent(#PB_Event_SizeWindow, #WindowMain, 0)
-
-    Case #WM_DRAWITEM
-      *draw = lParam
-      If *draw And IsGadget(#GadgetPanel) And *draw\hwndItem = GadgetID(#GadgetPanel)
-        If DrawThemePanelTab(*draw)
-          ProcedureReturn #True
-        EndIf
-      EndIf
 
     Case #WM_CTLCOLOREDIT, #WM_CTLCOLORLISTBOX
       If gThemeDarkActive And gThemeFieldBackBrush
@@ -9463,11 +9430,6 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   CloseGadgetList()
   PopulateTabControls()
 
-  CanvasGadget(#GadgetDarkTabBar, 12, 12, 736, 28)
-  CanvasGadget(#GadgetDarkPanelTopBorder, 12, 39, 736, 1)
-  CanvasGadget(#GadgetDarkPanelLeftBorder, 12, 39, 1, 459)
-  CanvasGadget(#GadgetDarkPanelRightBorder, 747, 39, 1, 459)
-  CanvasGadget(#GadgetDarkPanelBottomBorder, 12, 497, 736, 1)
   ButtonGadget(#GadgetHideToTray, 0, 0, 120, 32, "Hide to tray")
   ButtonGadget(#GadgetExit, 0, 0, 96, 32, "Exit")
   StoreUiBaseLayout()

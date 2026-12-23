@@ -277,6 +277,8 @@ Sample("resize20")
 ; Exercise the same command as the Overview combo box, including persistence.
 ; A tab can wrap into two rows and the panel content must still fit below it.
 Global pageRect.RECT, panelRect.RECT, itemRect.RECT, activeParent.i
+Global outer.RECT, section.RECT, overlap.RECT, sectionCount.i, sectionIndex.i
+Global Dim sections.RECT(ListSize(gThemeFrames()))
 Global previousColumn.i = BatteryLogColumnWidth(0)
 Global pageCount.i
 For zoomIndex=0 To CountGadgetItems(#GadgetZoom)-1
@@ -344,14 +346,28 @@ For zoomIndex=0 To CountGadgetItems(#GadgetZoom)-1
       MapWindowPoints_(0,GadgetID(#GadgetPanel),@pageRect,2)
       If pageRect\top < panelRect\top-3 Or pageRect\bottom > panelRect\bottom+3 : End 95 : EndIf
       If viewport=0 And GetGadgetAttribute(container,#PB_ScrollArea_InnerHeight) <= GadgetHeight(container) And selectedZoom >= 100 : End 96 : EndIf
-      ; Check all direct tab controls against the scrolling content, including
-      ; anonymous labels, dividers and the last row of each page.
+      ; Compare painted edges with the actual scroll child in device pixels.
+      activeParent = gTabSurfaces(k+1)\Host
+      outer = gTabSurfaces(k+1)\Bounds
+      If Not activeParent Or outer\left < 0 Or outer\top < 0 : End 133 : EndIf
+      If Abs(outer\left+outer\right-DesktopScaledX(GetGadgetAttribute(container,#PB_ScrollArea_InnerWidth))) > DesktopScaledX(5) Or Abs(outer\top+outer\bottom-DesktopScaledY(GetGadgetAttribute(container,#PB_ScrollArea_InnerHeight))) > DesktopScaledY(5)
+        WriteStringN(out,"Off-center page "+Str(k)+" zoom "+Str(selectedZoom)+" viewport "+Str(viewport))
+        FlushFileBuffers(out)
+        End 134
+      EndIf
+      sectionCount = 0
       ForEach gThemeFrames()
-        If gThemeFrames()\Page = k+1
-          activeParent = GetParent_(GadgetID(gThemeFrames()\Gadget))
-          Break
-        EndIf
+        If gThemeFrames()\Page <> k+1 : Continue : EndIf
+        If GetParent_(GadgetID(gThemeFrames()\Gadget)) <> activeParent : End 135 : EndIf
+        section = gThemeFrames()\Bounds
+        If IsRectEmpty_(@section) Or section\left <= outer\left Or section\top <= outer\top Or section\right >= outer\right Or section\bottom >= outer\bottom : End 136 : EndIf
+        For sectionIndex = 0 To sectionCount-1
+          If IntersectRect_(@overlap,@section,@sections(sectionIndex)) : End 137 : EndIf
+        Next
+        sections(sectionCount) = section
+        sectionCount + 1
       Next
+      If sectionCount = 0 : End 138 : EndIf
       ForEach gUiLayout()
         If gUiLayout()\Parent <> activeParent : Continue : EndIf
         GetWindowRect_(gUiLayout()\Hwnd,@itemRect)
@@ -360,6 +376,17 @@ For zoomIndex=0 To CountGadgetItems(#GadgetZoom)-1
           WriteStringN(out,"Out of bounds tab "+Str(k)+" zoom "+Str(selectedZoom)+" control "+Str(gUiLayout()\Gadget)+" right "+Str(itemRect\right)+" bottom "+Str(itemRect\bottom))
           FlushFileBuffers(out)
           End 97
+        EndIf
+        If GetWindowLongPtr_(gUiLayout()\Hwnd,#GWL_STYLE) & #WS_VISIBLE
+          For sectionIndex = 0 To sectionCount-1
+            section = sections(sectionIndex)
+            If itemRect\left > section\left And itemRect\top > section\top And itemRect\right < section\right And itemRect\bottom < section\bottom : Break : EndIf
+          Next
+          If sectionIndex = sectionCount
+            WriteStringN(out,"Outside section tab "+Str(k)+" zoom "+Str(selectedZoom)+" viewport "+Str(viewport)+" control "+Str(gUiLayout()\Gadget)+" at "+Str(itemRect\left)+","+Str(itemRect\top)+" to "+Str(itemRect\right)+","+Str(itemRect\bottom))
+            FlushFileBuffers(out)
+            End 139
+          EndIf
         EndIf
       Next
       pageCount + 1
@@ -379,7 +406,8 @@ SetGadgetState(#GadgetPanel,0)
 SetGadgetState(#GadgetZoom,2)
 HandleAction(#GadgetZoom)
 If gSettings\TabZoom <> 100 Or Abs(BatteryLogColumnWidth(0)-previousColumn) > 1 : End 101 : EndIf
-WriteStringN(out,Str(pageCount)+" layouts passed. Restored windows kept compact columns, narrow groups stacked and zoom stayed fixed.")
+WriteStringN(out,Str(pageCount)+" layouts passed. Page frames centered, sections stayed separate and visible controls fit inside.")
+WriteStringN(out,"Restored windows kept compact columns, narrow groups stacked and zoom stayed fixed.")
 
 ; Send native wheel messages directly to each dropdown, including controls
 ; that would normally still have focus after the user chose a value.
@@ -494,5 +522,35 @@ SetGadgetState(#GadgetPanel,0)
 SetGadgetState(#GadgetZoom,2)
 HandleAction(#GadgetZoom)
 WriteStringN(out,"Battery graph wheel matched page scrolling in both directions. Zoom, history and markers stayed unchanged.")
+
+; Verify the native paint callbacks too. Sample the centers of straight
+; edges, away from rounded corners, caption text and child controls.
+Global rendered.i, paintDC.i, themeIndex.i, midX.i, tabRect.RECT
+For themeIndex = #ThemeModeLight To #ThemeModeDark
+  gSettings\ThemeMode = themeIndex
+  ApplyAppTheme(#True)
+  GetClientRect_(GadgetID(#GadgetPanel),@panelRect)
+  rendered = CreateImage(#PB_Any,panelRect\right,panelRect\bottom,24)
+  If Not rendered : End 140 : EndIf
+  paintDC = StartDrawing(ImageOutput(rendered))
+  If Not paintDC : End 141 : EndIf
+  SendMessage_(GadgetID(#GadgetPanel),#WM_PRINTCLIENT,paintDC,#PRF_CLIENT)
+  SendMessage_(GadgetID(#GadgetPanel),#TCM_GETITEMRECT,0,@tabRect)
+  midX = (tabRect\left+tabRect\right)/2
+  ; GDI leaves the last scan line outside a rounded fill with a null pen.
+  If GetPixel_(paintDC,midX,tabRect\bottom-2) <> gThemeAccentColor : End 142 : EndIf
+  SendMessage_(gTabSurfaces(1)\Host,#WM_PRINTCLIENT,paintDC,#PRF_CLIENT)
+  outer = gTabSurfaces(1)\Bounds
+  midX = (outer\left+outer\right)/2
+  If GetPixel_(paintDC,midX,outer\top) <> gThemePageEdge : End 143 : EndIf
+  If GetPixel_(paintDC,midX,outer\top+UiDpiScaleY(4)) <> gThemePageColor : End 144 : EndIf
+  FirstElement(gThemeFrames())
+  section = gThemeFrames()\Bounds
+  If GetPixel_(paintDC,midX,section\top) <> gThemeSectionEdge : End 145 : EndIf
+  If GetPixel_(paintDC,midX,section\top+UiDpiScaleY(4)) <> gThemeSectionColor : End 146 : EndIf
+  StopDrawing()
+  FreeImage(rendered)
+Next
+WriteStringN(out,"Light and dark tab accents, page borders, section borders and shading passed.")
 CloseFile(out)
 End 0

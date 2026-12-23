@@ -22,12 +22,17 @@ All dropdowns share `TabComboCallback` in `PowerPilot_TabLayout.pb`. Closed
 dropdowns pass wheel messages to their scroll area and require the list to
 open before selection. Open lists use native Windows input handling.
 
-The tab content container must stay inside PureBasic's reported panel item
-area (`#PB_Panel_ItemWidth` / `#PB_Panel_ItemHeight`). Oversizing it can cover
-the outer tab frame. Section frames are drawn with thin line gadgets and a
-title label instead of native `FrameGadget()` or full overlay canvases. This is
-intentional: native frames repaint inconsistently inside the themed tab
-container, and full overlay canvases can block controls.
+The native tab control handles wrapping, focus, and clicks. `PaintPanelTabs`
+uses its item rectangles to paint the captions and active tab. Each scroll
+area fits the actual client area of its pane after Windows display scaling.
+`LayoutTabViewport` measures the page, allows for scrollbars, and centers the
+group wherever there is room. The graph and log can use more horizontal space.
+Label and field positions remain relative to the group.
+
+`PositionTabFrames` records the page and section bounds in device pixels.
+`PaintTabSurface` paints the rounded borders, shading, and heading rules
+on the scroll area's inner window. Keep the section titles and fields as
+native controls so they retain focus, tooltips, and wheel behavior.
 
 Secondary windows use Windows display scaling and stay within the current
 monitor work area. The saved tab zoom applies to the nine main pages.

@@ -1,6 +1,10 @@
 ; Main window layout. All page dimensions are unzoomed logical pixels.
 ; PureBasic /DPIAWARE converts logical units to device pixels once.
-#TabMargin = 20
+#TabMargin = 22
+#TabSectionGap = 10
+#TabSectionPadY = 9
+#TabMaxWidth = 960
+#TabDataMaxWidth = 1360
 #TabMinContentWidth = 408
 #TabColumnGap = 32
 #TabCompactGap = 24
@@ -16,6 +20,7 @@ Procedure.i TabColumnWidth(w.i, minimum.i)
 EndProcedure
 
 Global gCreatingTab.i, gTabNumber.i, gTabPart.i
+Global gTabMeasuring.i, gTabLeft.i = #TabMargin, gTabTop.i = #TabMargin
 Global NewMap gTabParts.i()
 
 ; Controls are built once, then moved in place. Stable anonymous handles
@@ -28,7 +33,8 @@ Procedure.i TabPart(created.i = 0)
 EndProcedure
 
 Procedure TabPosition(id.i, x.i, y.i, w.i, h.i)
-  Protected left.i = UiScaleInt(x + #TabMargin), top.i = UiScaleInt(y + #TabMargin)
+  If gTabMeasuring : ProcedureReturn : EndIf
+  Protected left.i = UiScaleInt(x + gTabLeft), top.i = UiScaleInt(y + gTabTop)
   Protected width.i = UiScaleInt(w), height.i = UiScaleInt(h)
   If GadgetX(id) <> left Or GadgetY(id) <> top Or GadgetWidth(id) <> width Or GadgetHeight(id) <> height
     ResizeGadget(id, left, top, width, height)
@@ -52,16 +58,12 @@ EndProcedure
 
 Procedure.i TabSection(x.i, y.i, w.i, title$)
   Protected id.i = TabText(#PB_Any, x, y, w, 22, title$, #True)
-  Protected line.i
   If gCreatingTab
-    line = CanvasGadget(#PB_Any, 0, 0, 1, 1)
     AddElement(gThemeFrames())
     gThemeFrames()\Gadget = id
-    gThemeFrames()\Divider = line
     gThemeFrames()\Page = gTabNumber + 1
+    gTabSurfaces(gTabNumber+1)\Host = GetParent_(GadgetID(id))
   EndIf
-  line = TabPart(line)
-  TabPosition(line, x, y+26, w, 1)
   ProcedureReturn id
 EndProcedure
 
@@ -131,7 +133,7 @@ Procedure.i LayoutOverview(w.i, h.i)
   Protected half.i = TabColumnWidth(w,340), right.i = w-half, y.i, row.i
   Protected controls.i = ClampInt(half,340,408), zoomX.i = ClampInt(controls-164,176,220)
   Protected keepX.i = controls*43/100, tipsX.i = controls*76/100
-  Protected statusLabel.i, valueH.i = 22, extra.i
+  Protected statusLabel.i, valueH.i = 22, extra.i, infoH.i = 124
   ; Put appearance and screen saver controls within reach even on small displays.
   gFrameStartup = TabSection(0, 0, w, "Preferences")
   TabText(#PB_Any, 0, 44, 56, 24, "Theme")
@@ -143,12 +145,12 @@ Procedure.i LayoutOverview(w.i, h.i)
   TabCheck(#GadgetAutoStart, right, row, keepX, "Start with Windows")
   TabCheck(#GadgetKeepSettings, right+keepX, row, tipsX-keepX, "Keep settings")
   TabCheck(#GadgetShowToolTips, right+tipsX, row, controls-tipsX, "Show tips")
-  y = row+44
+  y = row+40
   TabCheck(#GadgetBlankScreen, 0, y, controls-192, "Screen saver mode")
   TabButton(#GadgetScreenSaverSettings, controls-184, y-2, 184, "Screen saver settings...")
   If right = 0 : y + 40 : EndIf
-  gIntroOverview = TabText(#PB_Any, right, y-2, half, 44, "Use any Windows screen saver. PowerPilot plans keep the display powered until sleep.")
-  y + 60
+  gIntroOverview = TabText(#PB_Any, right, y-2, half, 42, "Use any Windows screen saver. PowerPilot plans keep the display powered until sleep.")
+  y + 68
   gFrameState = TabSection(0, y, w, "Current status")
   half = TabColumnWidth(w,280) : right = w-half
   statusLabel = ClampInt(half-232,112,128)
@@ -162,20 +164,21 @@ Procedure.i LayoutOverview(w.i, h.i)
   y + extra
   TabText(#PB_Any, 0, y+64, statusLabel-8, 24, "Latest action")
   TabText(#GadgetLastAction, statusLabel, y+64, w-statusLabel, 44)
-  y + 116
+  y + 136
+  If half < 400 : infoH = 164 : EndIf
   gFrameOverviewBattery = TabSection(0, y, half, "Battery runtime")
-  TabText(#GadgetOverviewRuntime, 0, y+40, half, 144)
-  If right = 0 : y + 200 : EndIf
+  TabText(#GadgetOverviewRuntime, 0, y+40, half, infoH)
+  If right = 0 : y + infoH+68 : EndIf
   gFrameProcessor = TabSection(right, y, half, "Hardware")
   TabText(#GadgetCpuInfo, right, y+40, half, 80, "Reading CPU...")
-  TabText(#GadgetGpuInfo, right, y+124, half, 60, "Reading GPU...")
-  y + 200
+  TabText(#GadgetGpuInfo, right, y+120, half, infoH-80, "Reading GPU...")
+  y + infoH+68
   TabSection(0, y, half, "Display")
-  TabText(#GadgetOverviewDisplay, 0, y+40, half, 88)
-  If right = 0 : y + 144 : EndIf
+  TabText(#GadgetOverviewDisplay, 0, y+40, half, 80)
+  If right = 0 : y + 148 : EndIf
   TabSection(right, y, half, "PowerPilot activity")
-  TabText(#GadgetOverviewPowerPilot, right, y+40, half, 88)
-  ProcedureReturn y+128
+  TabText(#GadgetOverviewPowerPilot, right, y+40, half, 80)
+  ProcedureReturn y+120
 EndProcedure
 
 Procedure.i LayoutPlans(w.i, h.i)
@@ -183,16 +186,15 @@ Procedure.i LayoutPlans(w.i, h.i)
   Protected y.i = 0, rows.i = 112
   If w < 600 : label = 112 : gap = 8 : EndIf
   field = (w-label-gap)/2
-  If field > 260 : field = 260 : EndIf
   ac = label : dc = ac+field+gap
-  gIntroPlans = TabText(#PB_Any, 0, 4, w-208, 44, "Follow Windows power mode with PowerPilot plans.")
-  TabCheck(#GadgetUsePowerPilotPlans, w-196, 0, 196, "Use PowerPilot plans")
+  gFrameManagedPlans = TabSection(0, 0, w, "PowerPilot plans")
+  gIntroPlans = TabText(#PB_Any, 0, 44, w-208, 44, "Follow Windows power mode with PowerPilot plans.")
+  TabCheck(#GadgetUsePowerPilotPlans, w-196, 40, 196, "Use PowerPilot plans")
   If gCreatingTab
     CanvasGadget(#GadgetPlanFollowBusy, 0, 0, 20, 20)
     HideGadget(#GadgetPlanFollowBusy, #True)
   EndIf
   y = 56
-  gFrameManagedPlans = TabSection(0, y, w, "PowerPilot plans")
   TabText(#GadgetPlanListHeaderPlan, 4, y+40, 168, 22, "Plan", #True)
   TabText(#GadgetPlanListHeaderInstalled, 176, y+40, 88, 22, "Installed", #True)
   TabText(#GadgetPlanListHeaderPurpose, 264, y+40, w-264, 22, "Purpose", #True)
@@ -204,7 +206,7 @@ Procedure.i LayoutPlans(w.i, h.i)
     StringGadget(#GadgetPlanSummary, 0, 0, 100, 28, "")
   EndIf
   TabPosition(#GadgetPlanList, 0, y+68, w, rows)
-  y + rows+92
+  y + rows+96
   gFramePlanSettings = TabSection(0, y, w, "Plan tuning")
   TabText(#GadgetPlanLabelNote, 0, y+44, label-8, 24, "Note")
   TabPosition(#GadgetPlanSummary, label, y+40, w-label, 28)
@@ -244,13 +246,13 @@ Procedure.i LayoutSaver(w.i, h.i)
   TabCheck(#GadgetEnergySaverBrightnessEnabled, 0, 152, fieldX-8, "Brightness")
   TabSpin(#GadgetEnergySaverBrightness, fieldX, 152, 88, 0, 100)
   TabText(#GadgetEnergySaverBrightnessPercent, fieldX+96, 156, 28, 22, "%")
-  If right = 0 : y = 204 : EndIf
+  If right = 0 : y = 208 : EndIf
   TabSection(right, y, half, "Runtime saver")
   TabText(#PB_Any, right, y+40, half, 24, "While PowerPilot is running", #True)
   TabCheck(#GadgetThrottleMaintenance, right, y+72, half, "Throttle background processes")
   TabCheck(#GadgetDeepIdleSaver, right, y+112, half, "Deep idle saver")
   TabCheck(#GadgetRestoreNormalPlanOnExit, right, y+152, half, "Restore normal plan on exit")
-  y + 204
+  y + 208
   gFrameLowBatteryGuard = TabSection(0, y, w, "Low battery guard")
   TabText(#GadgetBatteryGuardSectionLabel, 0, y+44, w-212, 24, "Windows thresholds", #True)
   TabCheck(#GadgetBatteryFollowWindowsLevels, w-204, y+40, 204, "Follow Windows levels")
@@ -276,10 +278,10 @@ Procedure.i LayoutSaver(w.i, h.i)
   TabText(#GadgetBatteryReserveActionNote, right, y+40, col, 24, "Warning only")
   If columns = 2
     TabText(#GadgetBatteryReserveHelper, col+16, y+4, col, 84, "Reserve has no separate action. Windows uses the low and critical actions.")
-    y + 104
+    y + 116
   Else
     TabText(#GadgetBatteryReserveHelper, 0, y+108, w, 44, "Reserve has no separate action. Windows uses the low and critical actions.")
-    y + 164
+    y + 180
   EndIf
   TabSection(0, y, w, "Summary")
   TabText(#GadgetBatterySaverSummary, 0, y+40, w, 100)
@@ -310,7 +312,7 @@ Procedure.i LayoutLog(w.i, h.i)
   TabNumber("Startup drain", #GadgetBatteryStartupDrain, (7%columns)*col, 40+Int(7/columns)*40, "%/h", 1, 100)
   row = 40+Int(8/columns)*40
   TabButton(#GadgetBatteryStatsReset, w-112, row, 112, "Reset log")
-  y = row+56
+  y = row+60
   TabSection(0, y, w, "Retained log")
   y + 40
   If w < 776 : extra = 44 : EndIf
@@ -365,7 +367,7 @@ Procedure.i LayoutGraph(w.i, h.i)
     CanvasGadget(#GadgetBatteryGraph, 0, 0, 400, 200)
     SetWindowSubclass(GadgetID(#GadgetBatteryGraph), @BatteryGraphCallback(), 1, 0)
   EndIf
-  If Not wide : y = 272 : EndIf
+  If Not wide : y = 288 : EndIf
   gFrameBatteryEstimate = TabSection(right, y, half, "Time estimates")
   TabReading("Average", #GadgetBatteryEstimate, right, y+40, half, estimateLabel)
   TabReading("Now", #GadgetBatteryInstantEstimate, right, y+68, half, estimateLabel)
@@ -375,7 +377,7 @@ Procedure.i LayoutGraph(w.i, h.i)
   TabReading("As-new run", #GadgetBatteryNominalEstimate, right, y+180, half, estimateLabel)
   TabReading("Capacity", #GadgetBatteryMaxCapacity, right, y+208, half, estimateLabel)
   TabReading("Cycle count", #GadgetBatteryCycle, right, y+236, half, estimateLabel)
-  y + 276
+  y + 288
   gFrameBatteryGraph = TabSection(0, y, w, BatteryGraphWindowTitle())
   y + 40
   chart = h-y-44
@@ -393,13 +395,13 @@ Procedure.i LayoutStats(w.i, h.i)
   Protected y.i, col.i, columns.i = 3, optionsY.i, bottom.i
   TabSection(0, 0, half, "Latest event")
   TabText(#GadgetBatterySessionSummary, 0, 40, half, 88, "Waiting for battery events.")
-  If Not wide : y = 144 : EndIf
+  If Not wide : y = 156 : EndIf
   TabSection(right, y, half, "Sleep and shutdown loss")
   TabText(#GadgetBatteryOffLossSummary, right, y+40, half, 88, "No recorded loss.")
-  y + 144
+  y + 156
   TabSection(0, y, w, "Today")
   TabText(#GadgetBatteryDailySummary, 0, y+40, w, 112, "Waiting for battery samples.")
-  y + 168
+  y + 180
   TabSection(0, y, half, "Visible log columns")
   If half < 360 : columns = 2 : EndIf
   col = half/columns : optionsY = y+40
@@ -415,7 +417,7 @@ Procedure.i LayoutStats(w.i, h.i)
   TabText(#PB_Any, 0, bottom-60, half, 44, "Copy CSV always includes all columns.")
   TabButton(#GadgetSettingsExport, 0, bottom, 148, "Export settings")
   TabButton(#GadgetSettingsImport, 156, bottom, 148, "Import settings")
-  If Not wide : y = bottom+56 : bottom = y+216 : EndIf
+  If Not wide : y = bottom+60 : bottom = y+216 : EndIf
   TabSection(right, y, half, "Battery analysis")
   TabText(#GadgetBatteryAnalysisSummary, right, y+40, half, bottom-y-52, "Waiting for retained samples.")
   TabButton(#GadgetBatteryAnalysisRefresh, right, bottom, 156, "Refresh analysis")
@@ -427,13 +429,13 @@ Procedure.i LayoutPowerUse(w.i, h.i)
   Protected y.i, notesH.i = 164
   TabSection(0, y, half, "PowerPilot battery use")
   TabText(#GadgetPowerUseSummary, 0, y+40, half, 164, "Collecting the first minute of CPU samples.")
-  If Not wide : y + 228 : EndIf
+  If Not wide : y + 232 : EndIf
   TabSection(right, y, half, "Battery data source")
   TabText(#GadgetPowerUseStatus, right, y+40, half, 164, "Waiting for the first reading.")
-  y + 228
+  y + 232
   TabSection(0, y, half, "Reading the estimate")
   TabText(#GadgetPowerUseInterpretation, 0, y+40, half, 200, "App power draw estimates PowerPilot's own battery use. Full-to-empty cost expresses that use in seconds of runtime." + #CRLF$ + #CRLF$ + "A reading of 0.00 mW is normal while plugged in, while idle or when Windows does not report watts.")
-  If Not wide : y + 256 : EndIf
+  If Not wide : y + 268 : EndIf
   TabSection(right, y, half, "Checking idle drain")
   If half < 360 : notesH = 192 : EndIf
   TabText(#GadgetPowerUseIdleChecklist, right, y+40, half, notesH, "Compare log entries at the same brightness. If both plans use at least 1 W more than your best readings, check the display, Energy Saver and background activity." + #CRLF$ + #CRLF$ + "After a restart, wait for the computer to settle and run Compare on Battery test.")
@@ -468,20 +470,20 @@ Procedure.i LayoutTests(w.i, h.i)
   TabButton(#GadgetBatteryTestLenovo, buttonW*2+16, 152+shift, buttonW+16, "Calibration")
   TabButton(#GadgetBatteryTestEnd, buttonW*3+40, 152+shift, buttonW-16, "End")
   TabText(#PB_Any, 0, 200+shift, half, 64, "Unplug for Manual or Compare. Compare measures Windows and PowerPilot plans using the same timing.")
-  If Not wide : y = 280 : EndIf
+  If Not wide : y = 292 : EndIf
   TabSection(right, y, half, "Windows readings")
   TabReading("Battery", #GadgetBatteryTestPercent, right, y+40, half, 124)
   TabReading("Remaining", #GadgetBatteryTestRemaining, right, y+68, half, 124)
   TabReading("Watts", #GadgetBatteryTestWatts, right, y+96, half, 124)
   TabReading("Estimate", #GadgetBatteryTestEstimate, right, y+124, half, 124)
   TabText(#GadgetBatteryTestGuide, right, y+160, half, 104+shift)
-  y + 280+shift
+  y + 292+shift
   TabSection(0, y, half, "Report and log")
   TabText(#PB_Any, 0, y+40, half, 60, "End freezes the summary. Open report shows the latest saved test.")
   TabButton(#GadgetBatteryTestOpenReport, 0, y+108, 132, "Open report")
   TabButton(#GadgetBatteryTestCopy, 140, y+108, 132, "Copy report")
   TabText(#GadgetBatteryTestSummary, 0, y+156, half, 156, "No test is running.")
-  If Not wide : y + 328 : EndIf
+  If Not wide : y + 340 : EndIf
   TabSection(right, y, half, "Calibration drain helper")
   TabText(#PB_Any, right, y+40, half, 64, "Auto adjusts CPU load to reach the target time during calibration. It stops when charging starts.")
   TabText(#PB_Any, right, y+116, 124, 24, "Target (minutes)")
@@ -500,16 +502,16 @@ Procedure.i LayoutAbout(w.i, h.i)
   Protected y.i, manualW.i, linkW.i
   TabSection(0, 0, w, #AppFullName$)
   TabText(#GadgetAboutPurpose, 0, 40, w, 48, "Manage power plans, review battery history and export a local CSV from the Windows notification area.")
-  y = 100
+  y = 116
   TabSection(0, y, half, "Windows power mode")
   TabText(#GadgetAboutOperation, 0, y+40, half, 128, "Best performance selects PowerPilot Maximum." + #CRLF$ + "Balanced selects PowerPilot Balanced." + #CRLF$ + "Best power efficiency selects PowerPilot Battery." + #CRLF$ + #CRLF$ + "Edit the plans here and choose the mode in Windows.")
-  If Not wide : y + 184 : EndIf
+  If Not wide : y + 196 : EndIf
   TabSection(right, y, half, "Logged data")
   TabText(#GadgetAboutData, right, y+40, half, 128, "The log includes battery levels, estimates, watts, charger status, screen state, brightness, Energy Saver, power events and PowerPilot activity.")
-  y + 184
+  y + 196
   TabSection(0, y, half, "Local data")
   TabText(#GadgetAboutVersion, 0, y+40, half, 124, "PowerPilot reads local power, battery, display and CPU data. It saves settings and history locally and updates its power plans. It sends no telemetry.")
-  If Not wide : y + 180 : EndIf
+  If Not wide : y + 192 : EndIf
   TabSection(right, y, half, "Files and license")
   TabText(#GadgetAboutLicense, right, y+40, half, 56, "Store developer and copyright holder: Dofta." + #CRLF$ + "Distributed under the MIT License.")
   manualW = ClampInt(half/3+8,112,128)
@@ -517,10 +519,10 @@ Procedure.i LayoutAbout(w.i, h.i)
   TabButton(#GadgetAboutOpenManual, right, y+112, manualW, "User manual")
   TabButton(#GadgetAboutOpenReadme, right+manualW+8, y+112, linkW, "Readme")
   TabButton(#GadgetAboutOpenLicense, right+manualW+linkW+16, y+112, linkW, "License")
-  y + 180
+  y + 192
   TabSection(0, y, w, "Measurement limits")
-  TabText(#GadgetAboutBoundaries, 0, y+40, w, 124, "Power use estimates only PowerPilot's battery cost. It does not measure CPU package or display watts, fan power, temperature, Wi-Fi, storage, GPU load or other apps.")
-  ProcedureReturn y+164
+  TabText(#GadgetAboutBoundaries, 0, y+40, w, 92, "Power use estimates only PowerPilot's battery cost. It does not measure CPU package or display watts, fan power, temperature, Wi-Fi, storage, GPU load or other apps.")
+  ProcedureReturn y+132
 EndProcedure
 
 Procedure.i LayoutTabContent(tab.i, w.i, h.i, create.i = #False)
@@ -576,10 +578,42 @@ Procedure SelectTabZoom()
   Next
 EndProcedure
 
+; Work upwards from the last section. Both columns in a row share a
+; baseline even if one of them contains fewer controls. Store device
+; coordinates once so that repainting never needs to query child windows.
+Procedure PositionTabFrames(page.i, w.i, used.i)
+  Protected *surface.TabPageSurface = @gTabSurfaces(page)
+  Protected title.i, rowY.i = -1, y.i, bottom.i, pad.i = 11
+  If w < 752 : pad = 8 : EndIf
+  *surface\Inset = UiDpiScaleX(pad)
+  *surface\Bounds\left = UiDpiScaleX(gTabLeft-pad-8)
+  *surface\Bounds\top = UiDpiScaleY(gTabTop-#TabSectionPadY-8)
+  *surface\Bounds\right = UiDpiScaleX(gTabLeft+w+pad+8)
+  *surface\Bounds\bottom = UiDpiScaleY(gTabTop+used+#TabSectionPadY+8)
+  bottom = UiDpiScaleY(gTabTop+used+#TabSectionPadY)
+  If LastElement(gThemeFrames())
+    Repeat
+      If gThemeFrames()\Page = page
+        title = gThemeFrames()\Gadget
+        y = DesktopScaledY(GadgetY(title)) - UiDpiScaleY(#TabSectionPadY)
+        If rowY >= 0 And y < rowY : bottom = rowY - UiDpiScaleY(#TabSectionGap) : EndIf
+        rowY = y
+        With gThemeFrames()\Bounds
+          \left = DesktopScaledX(GadgetX(title)) - *surface\Inset
+          \top = y
+          \right = DesktopScaledX(GadgetX(title)+GadgetWidth(title)) + *surface\Inset
+          \bottom = bottom
+        EndWith
+      EndIf
+    Until Not PreviousElement(gThemeFrames())
+  EndIf
+EndProcedure
+
 ; Reserve room for a vertical scrollbar only when the page needs one.
 ; A horizontal scrollbar is the last resort at extreme zoom or small sizes.
 Procedure LayoutTabViewport(tab.i, width.i, height.i)
   Protected area.i, w.i, h.i, used.i, innerW.i, innerH.i, pass.i
+  Protected available.i, limit.i = #TabMaxWidth
   Protected client.RECT
   Protected barW.i = DesktopUnscaledX(GetSystemMetrics_(#SM_CXVSCROLL))+2
   Protected barH.i = DesktopUnscaledY(GetSystemMetrics_(#SM_CYHSCROLL))+2
@@ -590,8 +624,16 @@ Procedure LayoutTabViewport(tab.i, width.i, height.i)
     height = DesktopUnscaledY(client\bottom)
   EndIf
   ResizeGadget(area, 0, 0, width, height)
+  If tab = #TabPowerPilotLog Or tab = #TabBatteryGraph : limit = #TabDataMaxWidth : EndIf
+  ; Measure without moving any controls. Apply one translation to the
+  ; entire group, keeping the positions within each section unchanged.
+  gTabMeasuring = #True
   For pass = 0 To 1
-    w = Int((width-pass*barW)/gUiScale) - #TabMargin*2
+    available = Int((width-pass*barW)/gUiScale)
+    w = available - #TabMargin*2
+    ; Allow a little more space outside the frame on wide pages.
+    If w > 752 : w - ClampInt(w-752,0,8) : EndIf
+    If w > limit : w = limit : EndIf
     h = Int(height/gUiScale) - #TabMargin*2
     If w < #TabMinContentWidth
       w = #TabMinContentWidth
@@ -600,12 +642,19 @@ Procedure LayoutTabViewport(tab.i, width.i, height.i)
     used = LayoutTabContent(tab, w, h)
     If used <= h : Break : EndIf
   Next
-  innerW = UiScaleInt(w+#TabMargin*2)
+  gTabMeasuring = #False
+  gTabLeft = #TabMargin : gTabTop = #TabMargin
+  If w+#TabMargin*2 < available : gTabLeft = (available-w)/2 : EndIf
+  If used < h : gTabTop + (h-used)/2 : EndIf
+  innerW = UiScaleInt(available)
+  If w+#TabMargin*2 > available : innerW = UiScaleInt(w+#TabMargin*2) : EndIf
   innerH = UiScaleInt(used+#TabMargin*2)
   If used < h : innerH = UiScaleInt(h+#TabMargin*2) : EndIf
   SetGadgetAttribute(area, #PB_ScrollArea_InnerWidth, innerW)
   SetGadgetAttribute(area, #PB_ScrollArea_InnerHeight, innerH)
-  If innerW <= width-barW : SetGadgetAttribute(area, #PB_ScrollArea_X, 0) : EndIf
+  LayoutTabContent(tab, w, h)
+  PositionTabFrames(tab+1, w, used)
+  If w+#TabMargin*2 <= available : SetGadgetAttribute(area, #PB_ScrollArea_X, 0) : EndIf
   If used <= h : SetGadgetAttribute(area, #PB_ScrollArea_Y, 0) : EndIf
 EndProcedure
 
@@ -640,8 +689,6 @@ Procedure ApplyMainWindowLayoutScale()
     ResizeGadget(#GadgetPanel, 16, 12, width-32, height-76)
     ResizeGadget(#GadgetHideToTray, width-240, height-48, 120, 32)
     ResizeGadget(#GadgetExit, width-112, height-48, 96, 32)
-    SetDarkPanelChromeVisible(gThemeDarkActive)
-    DrawDarkPanelBorderLines()
   EndIf
   LayoutTabViewport(page-1, GetGadgetAttribute(#GadgetPanel, #PB_Panel_ItemWidth), GetGadgetAttribute(#GadgetPanel, #PB_Panel_ItemHeight))
   DrawThemeFrames(page)

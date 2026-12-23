@@ -246,6 +246,7 @@ Procedure BeginThemeTab()
   container = ScrollAreaGadget(#PB_Any, 0, 0, 600, 400, 600, 400, 32, #PB_ScrollArea_BorderLess)
   AddElement(gThemePageContainers())
   gThemePageContainers() = container
+  gTabSurfaces(ListSize(gThemePageContainers()))\Pane = GetParent_(GadgetID(container))
 EndProcedure
 
 Procedure.s PanelTabTitle(index.i)
@@ -263,383 +264,109 @@ Procedure.s PanelTabTitle(index.i)
   ProcedureReturn ""
 EndProcedure
 
-Procedure.i TabBarTotalWidth(padX.i, gap.i)
-  Protected i.i
-  Protected total.i
-  Protected title$
-  For i = 0 To 8
+; Let the native tab control measure, wrap and hit-test the headers. Draw
+; its strip as one surface so Windows does not add square bevels between
+; the tabs or a second rectangular frame around the rounded page.
+Procedure PaintPanelTabs(hwnd.i, dc.i)
+  Protected saved.i, rc.RECT, page.RECT, item.RECT, title$, i.i
+  Protected active.i = SendMessage_(hwnd, #TCM_GETCURSEL, 0, 0)
+  Protected focus.i = -1, mid.i, span.i = DesktopScaledX(14)
+  Protected corner.i = DesktopScaledX(12), accent.i = DesktopScaledY(2)
+  Protected brush.i = GetStockObject_(#DC_BRUSH)
+  If Not dc : ProcedureReturn : EndIf
+  saved = SaveDC_(dc)
+  GetClientRect_(hwnd,@rc)
+  ; PureBasic rounds the pane to logical pixels. Its actual bounds can
+  ; differ by a pixel from TCM_ADJUSTRECT at fractional display scaling.
+  If active >= 0 And active < 9 And GetWindowRect_(gTabSurfaces(active+1)\Pane,@page)
+    MapWindowPoints_(0,hwnd,@page,2)
+    ExcludeClipRect_(dc,page\left,page\top,page\right,page\bottom)
+  EndIf
+  SelectObject_(dc, GetStockObject_(#NULL_PEN))
+  SelectObject_(dc, brush)
+  SetDCBrushColor_(dc, gThemeBackColor)
+  FillRect_(dc, @rc, brush)
+  SetBkMode_(dc, #TRANSPARENT)
+  If gFontShell : SelectObject_(dc, FontID(gFontShell)) : EndIf
+  If GetFocus_() = hwnd And (SendMessage_(hwnd,#WM_QUERYUISTATE,0,0) & #UISF_HIDEFOCUS) = 0
+    focus = SendMessage_(hwnd,#TCM_GETCURFOCUS,0,0)
+  EndIf
+  For i = 0 To SendMessage_(hwnd,#TCM_GETITEMCOUNT,0,0)-1
+    If Not SendMessage_(hwnd,#TCM_GETITEMRECT,i,@item) Or Not RectVisible_(dc,@item) : Continue : EndIf
     title$ = PanelTabTitle(i)
-    total + TextWidth(title$) + (padX * 2)
-    If i < 8
-      total + gap
-    EndIf
-  Next
-  ProcedureReturn total
-EndProcedure
-
-Procedure UseFittedTabFont(width.i, padX.i, gap.i)
-  Protected maxSize.i
-  Protected candidate.i
-  Protected testFont.i
-  Protected total.i
-  Protected chosen.i
-
-  maxSize = #UiFontBaseSize
-  If maxSize < #UiFontMinSize
-    maxSize = #UiFontMinSize
-  EndIf
-
-  For candidate = maxSize To #UiFontMinSize Step -1
-    testFont = LoadFont(#PB_Any, "Segoe UI", candidate)
-    If testFont
-      DrawingFont(FontID(testFont))
-      total = TabBarTotalWidth(padX, gap)
-      If total <= width Or candidate = #UiFontMinSize
-        chosen = candidate
-        If gFontTab And gTabFontSize <> chosen
-          FreeFont(gFontTab)
-          gFontTab = 0
-          gTabFontSize = 0
-        EndIf
-        If gFontTab = 0
-          gFontTab = testFont
-          gTabFontSize = chosen
-          testFont = 0
-        EndIf
-        If testFont
-          FreeFont(testFont)
-        EndIf
-        DrawingFont(FontID(gFontTab))
-        ProcedureReturn
-      EndIf
-      FreeFont(testFont)
-    EndIf
-  Next
-
-  If gFontUi
-    DrawingFont(FontID(gFontUi))
-  EndIf
-EndProcedure
-
-Procedure UseTabDrawingFont()
-  If gFontUi
-    DrawingFont(FontID(gFontUi))
-  EndIf
-EndProcedure
-
-Procedure SetPanelOwnerDraw(enabled.i)
-  Protected style.i
-  If IsGadget(#GadgetPanel) = #False
-    ProcedureReturn
-  EndIf
-  style = GetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE)
-  If enabled
-    If (style & #TCS_OWNERDRAWFIXED) = 0
-      SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, style | #TCS_OWNERDRAWFIXED)
-    EndIf
-  Else
-    If style & #TCS_OWNERDRAWFIXED
-      SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, style - #TCS_OWNERDRAWFIXED)
-    EndIf
-  EndIf
-  SetWindowPos_(GadgetID(#GadgetPanel), 0, 0, 0, 0, 0, #SWP_NOMOVE | #SWP_NOSIZE | #SWP_NOZORDER | #SWP_NOACTIVATE | #SWP_FRAMECHANGED)
-EndProcedure
-
-Procedure.i DrawThemePanelTab(*draw.DrawItemStruct)
-  Protected title$ = PanelTabTitle(*draw\itemID)
-  Protected rc.RECT
-  Protected accentRc.RECT
-  Protected back.i
-  Protected text.i
-  Protected border.i
-  Protected brush.i
-  Protected borderBrush.i
-  Protected accentBrush.i
-  Protected accentHeight.i
-  Protected selected.i
-  Protected oldFont.i
-
-  If gThemeDarkActive = #False
-    ProcedureReturn #False
-  EndIf
-  If title$ = ""
-    ProcedureReturn #False
-  EndIf
-
-  rc = *draw\rcItem
-  rc\left - 1
-  rc\top - 1
-  rc\right + 1
-  rc\bottom + 1
-  selected = Bool(*draw\itemState & #ODS_SELECTED)
-  If selected
-    back = gThemeTabSelectedColor
-    text = gThemeTextColor
-  Else
-    back = gThemeTabRestColor
-    text = gThemeSubtleTextColor
-  EndIf
-  border = gThemeBorderColor
-
-  brush = CreateSolidBrush_(back)
-  If brush
-    FillRect_(*draw\hDC, @rc, brush)
-    DeleteObject_(brush)
-  EndIf
-  borderBrush = CreateSolidBrush_(border)
-  If borderBrush
-    FrameRect_(*draw\hDC, @rc, borderBrush)
-    DeleteObject_(borderBrush)
-  EndIf
-  If selected
-    accentHeight = UiDpiScaleY(2)
-    If accentHeight < 2 : accentHeight = 2 : EndIf
-    accentRc = rc
-    accentRc\top = accentRc\bottom - accentHeight
-    accentBrush = CreateSolidBrush_(gThemeAccentColor)
-    If accentBrush
-      FillRect_(*draw\hDC, @accentRc, accentBrush)
-      DeleteObject_(accentBrush)
-    EndIf
-  EndIf
-  SetBkMode_(*draw\hDC, #TRANSPARENT)
-  SetTextColor_(*draw\hDC, text)
-  If gFontShell
-    oldFont = SelectObject_(*draw\hDC, FontID(gFontShell))
-  EndIf
-  rc\top + 1
-  rc\bottom - DesktopScaledY(1)
-  DrawText_(*draw\hDC, title$, Len(title$), @rc, #DT_CENTER | #DT_VCENTER | #DT_SINGLELINE)
-  If oldFont
-    SelectObject_(*draw\hDC, oldFont)
-  EndIf
-  ProcedureReturn #True
-EndProcedure
-
-Procedure DrawDarkTabBar()
-  Protected selected.i
-  Protected width.i
-  Protected height.i
-  Protected x.i
-  Protected i.i
-  Protected tabWidth.i
-  Protected title$
-  Protected back.i
-  Protected border.i
-  Protected text.i
-  Protected padX.i
-  Protected gap.i
-
-  If gThemeDarkActive = #False
-    ProcedureReturn
-  EndIf
-  If IsGadget(#GadgetDarkTabBar) = #False
-    ProcedureReturn
-  EndIf
-  If StartDrawing(CanvasOutput(#GadgetDarkTabBar)) = 0
-    ProcedureReturn
-  EndIf
-  width = OutputWidth()
-  height = OutputHeight()
-  selected = GetGadgetState(#GadgetPanel)
-  padX = UiScaledCoord(4, gUiScale)
-  gap = UiScaledCoord(1, gUiScale)
-  If gap < 1 : gap = 1 : EndIf
-  If padX < 2 : padX = 2 : EndIf
-  UseTabDrawingFont()
-  If gThemeDarkActive
-    border = gThemeBorderColor
-    text = gThemeTextColor
-  Else
-    border = RGB(220, 220, 220)
-    text = RGB(0, 0, 0)
-  EndIf
-  Box(0, 0, width, height, gThemeBackColor)
-  For i = 0 To 8
-    title$ = PanelTabTitle(i)
-    tabWidth = TextWidth(title$) + (padX * 2)
-    If i = selected
-      back = gThemeTabSelectedColor
-      text = gThemeTextColor
+    If i = active
+      SetDCBrushColor_(dc, gThemeSectionColor)
+      RoundRect_(dc, item\left, item\top, item\right, item\bottom, corner, corner)
+      mid = (item\left + item\right)/2
+      SetDCBrushColor_(dc, gThemeAccentColor)
+      RoundRect_(dc, mid-span, item\bottom-accent, mid+span, item\bottom, accent, accent)
+      SetTextColor_(dc, gThemeTextColor)
     Else
-      back = gThemeTabRestColor
-      text = gThemeSubtleTextColor
+      SetTextColor_(dc, gThemeSubtleTextColor)
     EndIf
-    Box(x, 0, tabWidth, height, back)
-    LineXY(x, 0, x + tabWidth - 1, 0, border)
-    LineXY(x, 0, x, height - 1, border)
-    LineXY(x + tabWidth - 1, 0, x + tabWidth - 1, height - 1, border)
-    LineXY(x, height - 1, x + tabWidth - 1, height - 1, border)
-    If i = selected
-      Box(x + 1, height - UiScaledCoord(3, gUiScale), tabWidth - 2, UiScaledCoord(2, gUiScale), gThemeAccentColor)
-    EndIf
-    DrawText(x + padX, (height - TextHeight(title$)) / 2, title$, text, back)
-    x + tabWidth + gap
-    If x > width
-      Break
+    DrawText_(dc, title$, Len(title$), @item, #DT_CENTER | #DT_VCENTER | #DT_SINGLELINE)
+    If i = focus
+      InflateRect_(@item,-accent*2,-accent*2)
+      DrawFocusRect_(dc,@item)
     EndIf
   Next
-  StopDrawing()
+  RestoreDC_(dc,saved)
 EndProcedure
 
-Procedure ResizeDarkPanelChrome()
-  Protected pageRect.RECT
-  Protected panelX.i
-  Protected panelY.i
-  Protected panelW.i
-  Protected panelH.i
-  Protected tabH.i
-  Protected lineSize.i
-  Protected topY.i
-  Protected bottomY.i
-  Protected rightX.i
-  Protected height.i
-
-  If IsGadget(#GadgetPanel) = #False
-    ProcedureReturn
-  EndIf
-  panelX = GadgetX(#GadgetPanel)
-  panelY = GadgetY(#GadgetPanel)
-  panelW = GadgetWidth(#GadgetPanel)
-  panelH = GadgetHeight(#GadgetPanel)
-  GetClientRect_(GadgetID(#GadgetPanel), @pageRect)
-  SendMessage_(GadgetID(#GadgetPanel), #TCM_ADJUSTRECT, 0, @pageRect)
-  tabH = DesktopUnscaledY(pageRect\top)
-  lineSize = 1
-  topY = panelY + tabH
-  bottomY = panelY + panelH - lineSize
-  rightX = panelX + panelW - lineSize
-  height = bottomY - topY + lineSize
-  If height < lineSize : height = lineSize : EndIf
-
-  If IsGadget(#GadgetDarkPanelTopBorder)
-    ResizeGadget(#GadgetDarkPanelTopBorder, panelX, topY, panelW, lineSize)
-  EndIf
-  If IsGadget(#GadgetDarkPanelLeftBorder)
-    ResizeGadget(#GadgetDarkPanelLeftBorder, panelX, topY, lineSize, height)
-  EndIf
-  If IsGadget(#GadgetDarkPanelRightBorder)
-    ResizeGadget(#GadgetDarkPanelRightBorder, rightX, topY, lineSize, height)
-  EndIf
-  If IsGadget(#GadgetDarkPanelBottomBorder)
-    ResizeGadget(#GadgetDarkPanelBottomBorder, panelX, bottomY, panelW, lineSize)
-  EndIf
+; Paint on the scroll area's own background. No canvas sits above a
+; control or intercepts mouse input, focus, tooltips or wheel messages.
+Procedure PaintRoundedPanel(dc.i, *box.RECT, radius.i, stroke.i, edge.i, fill.i, shadow.i)
+  Protected d.i = radius*2
+  With *box
+    SetDCBrushColor_(dc, gThemeShadowColor)
+    RoundRect_(dc, \left, \top+shadow, \right, \bottom+shadow, d, d)
+    SetDCBrushColor_(dc, edge)
+    RoundRect_(dc, \left, \top, \right, \bottom, d, d)
+    SetDCBrushColor_(dc, fill)
+    RoundRect_(dc, \left+stroke, \top+stroke, \right-stroke, \bottom-stroke, d-2*stroke, d-2*stroke)
+  EndWith
 EndProcedure
 
-Procedure DrawDarkPanelBorderLines()
-  Protected color.i
-
-  If gThemeDarkActive = #False
-    ProcedureReturn
+Procedure PaintTabSurface(page.i, dc.i)
+  Protected *surface.TabPageSurface = @gTabSurfaces(page)
+  Protected rc.RECT, rule.RECT, saved.i
+  Protected edge.i = ClampInt(DesktopScaledX(1),1,3)
+  Protected thin.i = ClampInt(DesktopScaledX(2)/2,1,3)
+  Protected accent.i = ClampInt(UiDpiScaleY(2),2,6)
+  Protected radius.i = UiDpiScaleX(9)
+  Protected brush.i = GetStockObject_(#DC_BRUSH)
+  If dc = 0 : ProcedureReturn : EndIf
+  saved = SaveDC_(dc)
+  SelectObject_(dc, GetStockObject_(#NULL_PEN))
+  SelectObject_(dc, brush)
+  GetClientRect_(*surface\Host, @rc)
+  SetDCBrushColor_(dc, gThemeBackColor)
+  FillRect_(dc, @rc, brush)
+  If *surface\Bounds\right > 0
+    PaintRoundedPanel(dc, @*surface\Bounds, UiDpiScaleX(16), edge, gThemePageEdge, gThemePageColor, thin)
+    ForEach gThemeFrames()
+      If gThemeFrames()\Page <> page : Continue : EndIf
+      rc = gThemeFrames()\Bounds
+      If Not RectVisible_(dc,@rc) : Continue : EndIf
+      PaintRoundedPanel(dc, @rc, radius, thin, gThemeSectionEdge, gThemeSectionColor, thin)
+      rule\left = rc\left + *surface\Inset
+      rule\right = rc\right - *surface\Inset
+      rule\top = rc\top + UiDpiScaleY(35)
+      rule\bottom = rule\top + thin
+      SetDCBrushColor_(dc, gThemeRuleColor)
+      FillRect_(dc, @rule, brush)
+      SetDCBrushColor_(dc, gThemeAccentColor)
+      RoundRect_(dc, rule\left, rule\top, rule\left+UiDpiScaleX(28), rule\top+accent, accent, accent)
+    Next
   EndIf
-  ResizeDarkPanelChrome()
-  color = gThemeBorderColor
-
-  If IsGadget(#GadgetDarkPanelTopBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelTopBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-
-  If IsGadget(#GadgetDarkPanelLeftBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelLeftBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-
-  If IsGadget(#GadgetDarkPanelRightBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelRightBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-
-  If IsGadget(#GadgetDarkPanelBottomBorder)
-    If StartDrawing(CanvasOutput(#GadgetDarkPanelBottomBorder))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
+  RestoreDC_(dc, saved)
 EndProcedure
 
-Procedure SetDarkPanelChromeVisible(visible.i)
-  Protected hidden.i = Bool(visible = #False)
-  If IsGadget(#GadgetDarkTabBar)
-    ; Native owner-drawn tabs handle clicks more reliably than a canvas overlay.
-    HideGadget(#GadgetDarkTabBar, #True)
-  EndIf
-  If visible
-    ResizeDarkPanelChrome()
-  EndIf
-  If IsGadget(#GadgetDarkPanelTopBorder)
-    HideGadget(#GadgetDarkPanelTopBorder, hidden)
-  EndIf
-  If IsGadget(#GadgetDarkPanelLeftBorder)
-    HideGadget(#GadgetDarkPanelLeftBorder, hidden)
-  EndIf
-  If IsGadget(#GadgetDarkPanelRightBorder)
-    HideGadget(#GadgetDarkPanelRightBorder, hidden)
-  EndIf
-  If IsGadget(#GadgetDarkPanelBottomBorder)
-    HideGadget(#GadgetDarkPanelBottomBorder, hidden)
-  EndIf
-EndProcedure
-
-Procedure.i DarkTabIndexAt(mouseX.i)
-  Protected x.i
-  Protected width.i
-  Protected i.i
-  Protected tabWidth.i
-  Protected title$
-  Protected padX.i
-  Protected gap.i
-  If gThemeDarkActive = #False
-    ProcedureReturn -1
-  EndIf
-  If IsGadget(#GadgetDarkTabBar) = #False
-    ProcedureReturn -1
-  EndIf
-  If StartDrawing(CanvasOutput(#GadgetDarkTabBar)) = 0
-    ProcedureReturn -1
-  EndIf
-  width = OutputWidth()
-  padX = UiScaledCoord(4, gUiScale)
-  gap = UiScaledCoord(1, gUiScale)
-  If gap < 1 : gap = 1 : EndIf
-  If padX < 2 : padX = 2 : EndIf
-  UseTabDrawingFont()
-  For i = 0 To 8
-    title$ = PanelTabTitle(i)
-    tabWidth = TextWidth(title$) + (padX * 2)
-    If mouseX >= x And mouseX < x + tabWidth
-      StopDrawing()
-      ProcedureReturn i
-    EndIf
-    x + tabWidth + gap
-  Next
-  StopDrawing()
-  ProcedureReturn -1
-EndProcedure
-
-Procedure DrawFrameLine(gadget.i, color.i)
-  If IsGadget(gadget)
-    If StartDrawing(CanvasOutput(gadget))
-      Box(0, 0, OutputWidth(), OutputHeight(), color)
-      StopDrawing()
-    EndIf
-  EndIf
-EndProcedure
-
-; A heading and a single divider group related controls without a box
-; around every field. Keep the title handles for tooltips and enable state.
 Procedure DrawThemeFrames(page.i = 0)
-  ForEach gThemeFrames()
-    If page = 0 Or gThemeFrames()\Page = page
-      DrawFrameLine(gThemeFrames()\Divider, gThemeBorderColor)
-    EndIf
-  Next
+  If page = 0 And IsGadget(#GadgetPanel) : page = GetGadgetState(#GadgetPanel)+1 : EndIf
+  If page >= 1 And page <= 9 And gTabSurfaces(page)\Host
+    InvalidateRect_(gTabSurfaces(page)\Host, 0, #True)
+  EndIf
 EndProcedure
 
 Procedure DrawThemeSurfaces(drawGraph.i = #True)
@@ -647,8 +374,6 @@ Procedure DrawThemeSurfaces(drawGraph.i = #True)
     DrawBatteryGraph()
   EndIf
   DrawThemeFrames()
-  DrawDarkTabBar()
-  DrawDarkPanelBorderLines()
 EndProcedure
 
 Procedure SetThemeFrameTitle(gadget.i, title$)
@@ -1076,10 +801,20 @@ EndStructure
 
 Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
   Protected rc.RECT
+  Protected paint.PAINTSTRUCT, dc.i
   Protected key$ = Str(hwnd)
   Protected oldProc.i
+  Protected page.i
   Protected *request.LogDisplayRequest
   Select message
+    Case #WM_PAINT
+      If IsGadget(#GadgetPanel) And hwnd = GadgetID(#GadgetPanel)
+        dc = BeginPaint_(hwnd,@paint)
+        PaintPanelTabs(hwnd,dc)
+        EndPaint_(hwnd,@paint)
+        ProcedureReturn 0
+      EndIf
+
     Case #WM_NOTIFY
       *request = lParam
       If *request And *request\header\code = #LVN_GETDISPINFO And IsGadget(#GadgetBatteryLogPreview) And *request\header\hwndFrom = GadgetID(#GadgetBatteryLogPreview)
@@ -1093,8 +828,17 @@ Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
         ProcedureReturn 0
       EndIf
 
-    Case #WM_ERASEBKGND
-      If gThemeDarkActive And gThemeBackBrush
+    Case #WM_ERASEBKGND, #WM_PRINTCLIENT
+      If IsGadget(#GadgetPanel) And hwnd = GadgetID(#GadgetPanel)
+        If message = #WM_PRINTCLIENT : PaintPanelTabs(hwnd,wParam) : EndIf
+        ProcedureReturn 1
+      EndIf
+      page = GetProp_(hwnd, "PowerPilotTabPage")
+      If page
+        PaintTabSurface(page, wParam)
+        ProcedureReturn 1
+      EndIf
+      If message = #WM_ERASEBKGND And gThemeDarkActive And gThemeBackBrush
         GetClientRect_(hwnd, @rc)
         FillRect_(wParam, @rc, gThemeBackBrush)
         ProcedureReturn 1
@@ -1112,6 +856,15 @@ Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
       EndIf
 
     Case #WM_CTLCOLORSTATIC, #WM_CTLCOLORBTN
+      If gThemeSectionBrush And GetProp_(hwnd, "PowerPilotTabPage")
+        If lParam And IsWindowEnabled_(lParam) = #False
+          SetTextColor_(wParam, gThemeDisabledTextColor)
+        Else
+          SetTextColor_(wParam, gThemeTextColor)
+        EndIf
+        SetBkColor_(wParam, gThemeSectionColor)
+        ProcedureReturn gThemeSectionBrush
+      EndIf
       If gThemeDarkActive And gThemeBackBrush
         If lParam And IsWindowEnabled_(lParam) = #False
           SetTextColor_(wParam, gThemeDisabledTextColor)
@@ -1137,6 +890,8 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   Protected themeLibrary.i
   Protected darkTheme$ = "DarkMode_Explorer"
   Protected emptyTheme$ = ""
+  Protected page.i
+  If gThemeSectionBrush : DeleteObject_(gThemeSectionBrush) : gThemeSectionBrush = 0 : EndIf
   If gThemeBackBrush
     DeleteObject_(gThemeBackBrush)
     gThemeBackBrush = 0
@@ -1150,35 +905,44 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   gThemeInitialized = #True
   If dark
     gThemeBackColor = RGB(32, 32, 32)
+    gThemePageColor = RGB(32, 36, 43)
+    gThemePageEdge = RGB(78, 87, 100)
+    gThemeSectionColor = RGB(44, 48, 56)
+    gThemeSectionEdge = RGB(81, 90, 103)
+    gThemeRuleColor = RGB(71, 80, 93)
+    gThemeShadowColor = RGB(23, 26, 32)
     gThemeFieldBackColor = RGB(43, 43, 43)
     gThemeTextColor = RGB(245, 245, 245)
     gThemeSubtleTextColor = RGB(200, 200, 200)
     gThemeDisabledTextColor = RGB(135, 135, 135)
     gThemeBorderColor = RGB(74, 74, 74)
     gThemeAccentColor = RGB(96, 205, 255)
-    gThemeTabSelectedColor = RGB(45, 45, 45)
     gThemeTabRestColor = RGB(35, 35, 35)
     gThemeBackBrush = CreateSolidBrush_(gThemeBackColor)
     gThemeFieldBackBrush = CreateSolidBrush_(gThemeFieldBackColor)
   Else
     gThemeBackColor = RGB(243, 243, 243)
+    gThemePageColor = RGB(235, 240, 246)
+    gThemePageEdge = RGB(186, 199, 214)
+    gThemeSectionColor = RGB(255, 255, 255)
+    gThemeSectionEdge = RGB(199, 210, 222)
+    gThemeRuleColor = RGB(218, 226, 235)
+    gThemeShadowColor = RGB(214, 222, 233)
     gThemeFieldBackColor = RGB(255, 255, 255)
     gThemeTextColor = RGB(32, 32, 32)
     gThemeSubtleTextColor = RGB(90, 90, 90)
     gThemeDisabledTextColor = RGB(120, 120, 120)
     gThemeBorderColor = RGB(210, 210, 210)
     gThemeAccentColor = RGB(0, 95, 184)
-    gThemeTabSelectedColor = RGB(255, 255, 255)
     gThemeTabRestColor = RGB(245, 245, 245)
   EndIf
 
+  gThemeSectionBrush = CreateSolidBrush_(gThemeSectionColor)
   If IsWindow(#WindowMain)
     SetWindowColor(#WindowMain, gThemeBackColor)
     ApplyWindowTitleTheme(WindowID(#WindowMain), dark)
   EndIf
-  SetDarkPanelChromeVisible(dark)
   If IsGadget(#GadgetPanel)
-    SetPanelOwnerDraw(dark)
     SubclassThemePage(GadgetID(#GadgetPanel))
   EndIf
   ForEach gThemePageContainers()
@@ -1188,8 +952,9 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   Next
   ; A ScrollArea owns a separate inner HWND. It receives WM_NOTIFY for
   ; the virtual log as well as background and label color requests.
-  ForEach gThemeFrames()
-    SubclassThemePage(GetParent_(GadgetID(gThemeFrames()\Gadget)))
+  For page = 1 To 9
+    SetProp_(gTabSurfaces(page)\Host, "PowerPilotTabPage", page)
+    SubclassThemePage(gTabSurfaces(page)\Host)
   Next
 
   themeLibrary = OpenLibrary(#PB_Any, "uxtheme.dll")
@@ -1211,7 +976,10 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
         EndIf
       EndIf
       If IsGadget(gadget)
-        If dark
+        If gUiLayout()\Page And (GadgetType(gadget) = #PB_GadgetType_Text Or GadgetType(gadget) = #PB_GadgetType_CheckBox)
+          SetGadgetColor(gadget, #PB_Gadget_FrontColor, gThemeTextColor)
+          SetGadgetColor(gadget, #PB_Gadget_BackColor, gThemeSectionColor)
+        ElseIf dark
           SetGadgetColor(gadget, #PB_Gadget_FrontColor, gThemeTextColor)
           SetGadgetColor(gadget, #PB_Gadget_BackColor, gThemeBackColor)
         Else

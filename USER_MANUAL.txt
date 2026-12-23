@@ -224,7 +224,9 @@ Overview settings:
   Choose 80% to 200% for text and controls on all nine tabs. The default
   100% uses your Windows display scaling. PowerPilot remembers your choice.
   After Restore Down or a resize, each tab fits sections side by side
-  where there is room and stacks them where needed. Zoom stays the same.
+  where there is room and stacks them where needed. Each page centers
+  its sections together, keeping labels aligned with their controls.
+  Zoom stays the same.
 
 - Screen saver mode
   Open Screen saver settings to choose any Windows screen saver, wait time
