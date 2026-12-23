@@ -5,19 +5,19 @@ Last updated: 2026-12-23
 ## Verified build state
 
 - Source file compiled successfully: PowerPilot_V1.3.pb
-- Main build artifact verified: .\build\v1.3.2612.32460\PowerPilot_V1.3.2612.32460.exe
-- Installer assembly verified: .\build\v1.3.2612.32460\PowerPilot_V1.3.2612.32460_Setup.exe
+- Main build artifact verified: .\build\v1.3.2612.32476\PowerPilot_V1.3.2612.32476.exe
+- Installer assembly verified: .\build\v1.3.2612.32476\PowerPilot_V1.3.2612.32476_Setup.exe
 
 Latest verified artifact details:
 
-- .\build\v1.3.2612.32460\PowerPilot_V1.3.2612.32460.exe
-  - Size: 1,339,392 bytes
-  - Last write time: 2026-12-23 13:00:33
-  - SHA-256: 111D3BEE59F168A594BFA9AD6E36E42E20F7A3F6E15040CDCBB359148469F48A
-- .\build\v1.3.2612.32460\PowerPilot_V1.3.2612.32460_Setup.exe
-  - Size: 2,503,095 bytes
-  - Last write time: 2026-12-23 13:00:34
-  - SHA-256: 631E6AEA9FCE6BB6291084A5EF4F43B4F51A4540D4C3296B3B734EEF83C9F934
+- .\build\v1.3.2612.32476\PowerPilot_V1.3.2612.32476.exe
+  - Size: 1,340,416 bytes
+  - Last write time: 2026-12-23 13:16:34
+  - SHA-256: A4BD8BF1EB01717A0B0E4A019882A9A0688697F11A6C2D6C64A9918EE1F217C8
+- .\build\v1.3.2612.32476\PowerPilot_V1.3.2612.32476_Setup.exe
+  - Size: 2,503,584 bytes
+  - Last write time: 2026-12-23 13:16:35
+  - SHA-256: 869E0399FEF19EBA3B761BE4D73296D0A456B90098373AF1FCD89BD78948496E
 
 ## Current feature notes
 

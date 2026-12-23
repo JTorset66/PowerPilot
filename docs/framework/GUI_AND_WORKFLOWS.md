@@ -18,6 +18,10 @@ Native tabs wrap onto extra rows as needed. When the window is restored or
 resized, each group uses the available width after accounting for zoom,
 margins and scrollbars. Sections stack when adjacent controls would overlap.
 
+All dropdowns share `TabComboCallback` in `PowerPilot_TabLayout.pb`. Closed
+dropdowns pass wheel messages to their scroll area and require the list to
+open before selection. Open lists use native Windows input handling.
+
 The tab content container must stay inside PureBasic's reported panel item
 area (`#PB_Panel_ItemWidth` / `#PB_Panel_ItemHeight`). Oversizing it can cover
 the outer tab frame. Section frames are drawn with thin line gadgets and a

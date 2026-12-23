@@ -1,6 +1,6 @@
 # PowerPilot
 
-[Download PowerPilot v1.3.2612.32460 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.32460) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
+[Download PowerPilot v1.3.2612.32476 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.32476) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
 
 PowerPilot is a Windows x64 tray app for three things:
 
@@ -45,6 +45,7 @@ Useful settings:
 - **Screen saver mode** keeps the display powered on all three PowerPilot plans, including while locked, on AC and battery. Choose any saver, wait time and sign-in behavior in **Screen saver settings**. Choose Blank for a black screen. With None, the desktop stays visible. Sleep, lid actions and monitor firmware still apply.
   Clear the option to restore the display timers. It survives app exit. Local recovery data stays in `blank-screen.ini` for compatibility with older versions. Windows keeps your chosen saver. Old forced-Blank backups restore the previous saver if Blank is still selected.
 - **Zoom** on Overview sets the tab content size from 80% to 200% relative to Windows display scaling. When you resize or restore the window, each tab fits sections side by side where there is room and stacks them where needed. The graph and log expand with the window. Zoom stays fixed.
+- Scrolling over a closed dropdown leaves its setting unchanged. Click the dropdown or press **F4** to open it before choosing an option.
 - `Show tips` enables hover explanations in the app.
 - `Theme` can follow the Windows app theme or force PowerPilot to Light or Dark.
 

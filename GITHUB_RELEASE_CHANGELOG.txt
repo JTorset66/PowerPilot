@@ -4,6 +4,27 @@ Keep this file as the copy/paste source for GitHub Releases. Add new releases at
 
 ---
 
+## PowerPilot v1.3.2612.32476
+
+### Scroll without changing settings
+
+- Scrolling over a closed dropdown now moves the page. The current selection stays put, including when the page already fits or you just used the dropdown.
+- Click to open a list, then click the option you want. Keyboard users can press **F4**, choose with the arrow keys and press **Enter** to confirm.
+- Fixed a shortcut conflict that could prevent Enter from confirming an open list.
+
+All ten dropdowns passed wheel checks in both directions. Each GUI test run also covered 288 layouts.
+
+### Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32476_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32476_Setup.exe` | `869e0399fef19eba3b761be4d73296d0a456b90098373af1fcd89bd78948496e` |
+| `PowerPilot_V1.3.2612.32476.exe` | `a4bd8bf1eb01717a0b0e4a019882a9a0688697f11a6c2d6c64a9918ee1f217c8` |
+
+---
+
 ## PowerPilot v1.3.2612.32460
 
 ### A better fit for restored windows

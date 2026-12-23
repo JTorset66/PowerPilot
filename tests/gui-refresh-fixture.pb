@@ -380,5 +380,89 @@ SetGadgetState(#GadgetZoom,2)
 HandleAction(#GadgetZoom)
 If gSettings\TabZoom <> 100 Or Abs(BatteryLogColumnWidth(0)-previousColumn) > 1 : End 101 : EndIf
 WriteStringN(out,Str(pageCount)+" layouts passed. Restored windows kept compact columns, narrow groups stacked and zoom stayed fixed.")
+
+; Send native wheel messages directly to each dropdown, including controls
+; that would normally still have focus after the user chose a value.
+Global combo.i, comboCount.i, beforeSelection.i, previousY.i, wheelPoint.i, clickPoint.i
+Global info.COMBOBOXINFO, optionRect.RECT
+Global wheelDown.i = (-120 & $FFFF) << 16, wheelUp.i = 120 << 16
+ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,630,450)
+For k = 0 To 8
+  SetGadgetState(#GadgetPanel,k)
+  ApplyMainWindowLayoutScale()
+  SelectElement(gThemePageContainers(),k)
+  container = gThemePageContainers()
+  ForEach gUiLayout()
+    If gUiLayout()\Page <> k+1 : Continue : EndIf
+    combo = gUiLayout()\Hwnd
+    If Not IsGadget(gUiLayout()\Gadget) Or GadgetID(gUiLayout()\Gadget) <> combo Or GadgetType(gUiLayout()\Gadget) <> #PB_GadgetType_ComboBox
+      Continue
+    EndIf
+    comboCount + 1
+    beforeSelection = SendMessage_(combo,#CB_GETCURSEL,0,0)
+    SendMessage_(combo,#CB_SETCURSEL,0,0)
+    SetGadgetAttribute(container,#PB_ScrollArea_Y,0)
+    GetWindowRect_(combo,@itemRect)
+    wheelPoint = ((itemRect\top+6)<<16) | ((itemRect\left+8)&$FFFF)
+    SendMessage_(combo,#WM_MOUSEWHEEL,wheelDown,wheelPoint)
+    previousY = GetGadgetAttribute(container,#PB_ScrollArea_Y)
+    If SendMessage_(combo,#CB_GETCURSEL,0,0) <> 0 Or previousY <= 0 : End 117 : EndIf
+    SendMessage_(combo,#CB_SETCURSEL,1,0)
+    SendMessage_(combo,#WM_MOUSEWHEEL,wheelUp,wheelPoint)
+    If SendMessage_(combo,#CB_GETCURSEL,0,0) <> 1 Or GetGadgetAttribute(container,#PB_ScrollArea_Y) >= previousY : End 118 : EndIf
+    SendMessage_(combo,#CB_SETCURSEL,beforeSelection,0)
+  Next
+Next
+If comboCount <> 10 : End 119 : EndIf
+WriteStringN(out,Str(comboCount)+" closed dropdowns scrolled their own pages in both directions without changing selection.")
+
+; Even when the whole page fits, the combo must not consume a wheel notch.
+SetGadgetState(#GadgetPanel,0)
+ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,1160,820)
+ApplyMainWindowLayoutScale()
+combo = GadgetID(#GadgetZoom)
+GetWindowRect_(combo,@itemRect)
+wheelPoint = ((itemRect\top+6)<<16) | ((itemRect\left+8)&$FFFF)
+SendMessage_(combo,#WM_MOUSEWHEEL,wheelDown,wheelPoint)
+SendMessage_(combo,#WM_KEYDOWN,#VK_DOWN,0)
+SendMessage_(combo,#WM_CHAR,Asc("8"),0)
+If GetGadgetState(#GadgetZoom) <> 2 Or SendMessage_(combo,#CB_GETDROPPEDSTATE,0,0) : End 120 : EndIf
+
+; Click to open, scroll the open list and deliberately choose 110%.
+clickPoint = (DesktopScaledY(12)<<16) | DesktopScaledX(20)
+SendMessage_(combo,#WM_LBUTTONDOWN,#MK_LBUTTON,clickPoint)
+SendMessage_(combo,#WM_LBUTTONUP,0,clickPoint)
+If Not SendMessage_(combo,#CB_GETDROPPEDSTATE,0,0) : End 121 : EndIf
+SendMessage_(combo,#WM_MOUSEWHEEL,wheelDown,wheelPoint)
+If GetGadgetState(#GadgetZoom) <> 2 : End 122 : EndIf
+info\cbSize = SizeOf(COMBOBOXINFO)
+If Not GetComboBoxInfo_(combo,@info) Or SendMessage_(info\hwndList,#LB_GETITEMRECT,3,@optionRect) = #LB_ERR : End 123 : EndIf
+clickPoint = ((optionRect\top+5)<<16) | (optionRect\left+5)
+SendMessage_(info\hwndList,#WM_LBUTTONDOWN,#MK_LBUTTON,clickPoint)
+SendMessage_(info\hwndList,#WM_LBUTTONUP,0,clickPoint)
+If SendMessage_(combo,#CB_GETDROPPEDSTATE,0,0) Or GetGadgetState(#GadgetZoom) <> 3 : End 124 : EndIf
+SendMessage_(combo,#WM_MOUSEWHEEL,wheelUp,wheelPoint)
+If GetGadgetState(#GadgetZoom) <> 3 : End 125 : EndIf
+HandleAction(#GadgetZoom)
+If gSettings\TabZoom <> 110 : End 126 : EndIf
+SendMessage_(combo,#WM_KEYDOWN,#VK_F4,0)
+SendMessage_(combo,#WM_KEYUP,#VK_F4,0)
+If Not SendMessage_(combo,#CB_GETDROPPEDSTATE,0,0) : End 127 : EndIf
+; Exercise the window's Enter shortcut too. Sending Enter directly to
+; the combo would bypass the application's keyboard accelerator.
+Global keyEvent.i
+PostMessage_(combo,#WM_KEYDOWN,#VK_UP,0)
+PostMessage_(combo,#WM_KEYUP,#VK_UP,0)
+PostMessage_(combo,#WM_KEYDOWN,#VK_RETURN,0)
+PostMessage_(combo,#WM_KEYUP,#VK_RETURN,0)
+Repeat
+  keyEvent = WindowEvent()
+  If keyEvent = #PB_Event_Menu And EventMenu() = #MenuMainEnter
+    HandleMenu(#MenuMainEnter)
+  EndIf
+Until keyEvent = 0
+If GetGadgetState(#GadgetZoom) <> 2 Or SendMessage_(combo,#CB_GETDROPPEDSTATE,0,0) : End 128 : EndIf
+HandleAction(#GadgetZoom)
+WriteStringN(out,"Click selection, keyboard opening, open-list scrolling and wheel after closing passed.")
 CloseFile(out)
 End 0

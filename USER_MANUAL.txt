@@ -149,6 +149,11 @@ scaling. In narrower windows, tab names wrap and sections stack. Use the
 scroll bars to reach content that does not fit. The Log and Graph expand
 with the window. Resizing keeps your chosen text and control sizes.
 
+Scrolling over a closed drop-down list scrolls the page and keeps the
+current setting. Click the list to open it, then click the option you
+want. With the keyboard, press F4 to open the list, use the arrow keys
+to choose an option and press Enter to confirm.
+
 
 6. Overview Tab
 ---------------

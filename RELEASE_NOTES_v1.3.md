@@ -2,7 +2,26 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build **v1.3.2612.32460**.
+Current release build **v1.3.2612.32476**.
+
+## Scroll without changing settings
+
+- Scrolling over a closed dropdown now moves the page. The current selection stays put, including when the page already fits or you just used the dropdown.
+- Click to open a list, then click the option you want. Keyboard users can press **F4**, choose with the arrow keys and press **Enter** to confirm.
+- Fixed a shortcut conflict that could prevent Enter from confirming an open list.
+
+All ten dropdowns passed wheel checks in both directions. Each GUI test run also covered 288 layouts.
+
+## Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32476_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32476_Setup.exe` | `869e0399fef19eba3b761be4d73296d0a456b90098373af1fcd89bd78948496e` |
+| `PowerPilot_V1.3.2612.32476.exe` | `a4bd8bf1eb01717a0b0e4a019882a9a0688697f11a6c2d6c64a9918ee1f217c8` |
+
+[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## A better fit for restored windows
 
@@ -10,17 +29,6 @@ Current release build **v1.3.2612.32460**.
 - **Overview → Zoom** adjusts the contents of all nine tabs from 80% to 200%. At 100%, PowerPilot follows your Windows display scaling. Resizing the window keeps your selected zoom.
 - **Screen saver mode** replaces **Blank & stay on**. Use **Screen saver settings** to choose any Windows screen saver, wait time and sign-in behavior. Choose Blank for a black screen. If you select None, the desktop stays visible.
 - With Screen saver mode enabled, PowerPilot keeps the display powered on its three plans, including while locked, on AC and battery. Sleep and lid settings still apply. Keeping the display powered can use more battery. The separate **Keep screen on** checkbox and its pointer nudges have been removed.
-
-## Windows x64 downloads
-
-Run `PowerPilot_V1.3.2612.32460_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
-
-| File | SHA-256 |
-| --- | --- |
-| `PowerPilot_V1.3.2612.32460_Setup.exe` | `631e6aea9fce6bb6291084a5ef4f43b4f51a4540d4c3296b3b734eef83c9f934` |
-| `PowerPilot_V1.3.2612.32460.exe` | `111d3bee59f168a594bfa9ad6e36e42e20f7a3f6e15040cdcbb359148469f48a` |
-
-[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## Highlights
 

@@ -25,7 +25,7 @@ EnableExplicit
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.3.2612.32460"
+#AppVersion$         = "1.3.2612.32476"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
@@ -393,7 +393,7 @@ Prototype.i SetupDiDestroyDeviceInfoListProto(deviceInfoSet.i)
 Enumeration 100
   #MenuOpen
   #MenuExit
-  #MenuCommitBatteryLoadTarget
+  #MenuMainEnter
 EndEnumeration
 
 ; Gadget ids are centralized because PureBasic uses integer ids for event
@@ -9262,17 +9262,24 @@ Procedure HandleAction(gadget.i)
   EndSelect
 EndProcedure
 
-; Tray menu dispatcher.
+; Tray commands and main window shortcuts.
 Procedure HandleMenu(menu.i)
+  Protected active.i
   Select menu
     Case #MenuOpen
       ShowFromTray()
       ProcedureReturn
     Case #MenuExit
       ShutdownApp()
-    Case #MenuCommitBatteryLoadTarget
-      If GetActiveGadget() = #GadgetBatteryLoadMinutes
+    Case #MenuMainEnter
+      active = GetActiveGadget()
+      If active = #GadgetBatteryLoadMinutes
         ApplyBatteryCalibrationTargetMinutes(#True)
+      ElseIf IsGadget(active) And GadgetType(active) = #PB_GadgetType_ComboBox
+        ; The window shortcut consumes Enter before the open list sees it.
+        If SendMessage_(GadgetID(active), #CB_GETDROPPEDSTATE, 0, 0)
+          SendMessage_(GadgetID(active), #WM_KEYDOWN, #VK_RETURN, 0)
+        EndIf
       EndIf
       ProcedureReturn
   EndSelect
@@ -9434,7 +9441,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   gUiScale = gSettings\TabZoom / 100.0
   OpenWindow(#WindowMain, 0, 0, initialW, initialH, #AppFullName$, flags)
   WindowBounds(#WindowMain, ClampInt(initialW, 320, #MainWindowMinWidth), ClampInt(initialH, 260, #MainWindowMinHeight), #PB_Ignore, #PB_Ignore)
-  AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Return, #MenuCommitBatteryLoadTarget)
+  AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Return, #MenuMainEnter)
   SetWindowCallback(@MainWindowCallback(), #WindowMain)
   RegisterDisplayPowerNotification(WindowID(#WindowMain))
   gFontShell = LoadFont(#PB_Any, "Segoe UI", #UiFontBaseSize)

@@ -75,8 +75,45 @@ Procedure TabButton(id.i, x.i, y.i, w.i, text$)
   TabPosition(id, x, y, w, 32)
 EndProcedure
 
+Import "comctl32.lib"
+  SetWindowSubclass.i(hwnd.i, callback.i, subclassId.i, refData.i)
+  RemoveWindowSubclass.i(hwnd.i, callback.i, subclassId.i)
+  DefSubclassProc.i(hwnd.i, message.i, wParam.i, lParam.i)
+EndImport
+
+; A closed Windows combo can change its selection before the gadget event
+; reaches HandleAction. Give its scrollable page the original wheel message.
+Procedure.i TabComboCallback(hwnd.i, message.i, wParam.i, lParam.i, subclassId.i, refData.i)
+  Select message
+    Case #WM_MOUSEWHEEL, #WM_MOUSEHWHEEL
+      If Not SendMessage_(hwnd, #CB_GETDROPPEDSTATE, 0, 0)
+        ; The immediate parent is PureBasic's inner scroll area window.
+        ProcedureReturn SendMessage_(GetParent_(hwnd), message, wParam, lParam)
+      EndIf
+    Case #WM_KEYDOWN
+      ; Require opening the list first. F4 and Alt+Down still open it.
+      Select wParam
+        Case #VK_UP, #VK_DOWN, #VK_LEFT, #VK_RIGHT, #VK_HOME, #VK_END, #VK_PRIOR, #VK_NEXT
+          If Not SendMessage_(hwnd, #CB_GETDROPPEDSTATE, 0, 0) And GetKeyState_(#VK_MENU) >= 0
+            ProcedureReturn 0
+          EndIf
+      EndSelect
+    Case #WM_CHAR
+      If wParam >= 32 And Not SendMessage_(hwnd, #CB_GETDROPPEDSTATE, 0, 0)
+        If wParam = #VK_SPACE : SendMessage_(hwnd, #CB_SHOWDROPDOWN, #True, 0) : EndIf
+        ProcedureReturn 0
+      EndIf
+    Case #WM_NCDESTROY
+      RemoveWindowSubclass(hwnd, @TabComboCallback(), subclassId)
+  EndSelect
+  ProcedureReturn DefSubclassProc(hwnd, message, wParam, lParam)
+EndProcedure
+
 Procedure TabCombo(id.i, x.i, y.i, w.i)
-  If gCreatingTab : ComboBoxGadget(id, 0, 0, 100, 28) : EndIf
+  If gCreatingTab
+    ComboBoxGadget(id, 0, 0, 100, 28)
+    SetWindowSubclass(GadgetID(id), @TabComboCallback(), 1, 0)
+  EndIf
   TabPosition(id, x, y, w, 28)
 EndProcedure
 
