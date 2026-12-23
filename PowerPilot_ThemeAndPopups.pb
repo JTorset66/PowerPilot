@@ -120,9 +120,7 @@ Procedure EnsureUiFonts(fontSize.i = #UiFontBaseSize)
   EndIf
 EndProcedure
 
-; Bold gadgets are tracked separately because resizing can reload the shared
-; Segoe UI fonts. PureBasic does not remember which gadgets were manually
-; bolded after the default font changes, so this list reapplies them.
+; Keep track of bold text when the user changes the tab zoom.
 Procedure UseBoldFont(gadget.i)
   If IsGadget(gadget) And gFontBold
     SetGadgetFont(gadget, FontID(gFontBold))
@@ -142,7 +140,11 @@ Procedure ApplyUiFontsToLayout()
   EndIf
   ForEach gUiLayout()
     If IsWindow_(gUiLayout()\Hwnd)
-      SendMessage_(gUiLayout()\Hwnd, #WM_SETFONT, FontID(gFontUi), #True)
+      If gUiLayout()\Page = 0 And gFontShell
+        SendMessage_(gUiLayout()\Hwnd, #WM_SETFONT, FontID(gFontShell), #False)
+      Else
+        SendMessage_(gUiLayout()\Hwnd, #WM_SETFONT, FontID(gFontUi), #False)
+      EndIf
     EndIf
   Next
   If gFontBold
@@ -154,52 +156,28 @@ Procedure ApplyUiFontsToLayout()
   EndIf
 EndProcedure
 
+; Only remember handles for theme and font changes. The layout is calculated
+; from logical page dimensions, never from previous device-pixel rectangles.
 Procedure.i StoreUiChildLayoutCallback(hwnd.i, lParam.i)
-  Protected rc.RECT
-  Protected pt.POINT
-  Protected parent.i = GetParent_(hwnd)
-  If parent = 0
-    ProcedureReturn #True
-  EndIf
-  If GetWindowRect_(hwnd, @rc)
-    pt\x = rc\left
-    pt\y = rc\top
-    ScreenToClient_(parent, @pt)
-    AddElement(gUiLayout())
-    gUiLayout()\Hwnd = hwnd
-    gUiLayout()\Gadget = GetDlgCtrlID_(hwnd)
-    gUiLayout()\Parent = parent
-    ; Zero is the shared window chrome. Pages are numbered from one.
-    ForEach gThemePageContainers()
-      If GadgetID(gThemePageContainers()) = hwnd Or IsChild_(GadgetID(gThemePageContainers()), hwnd)
-        gUiLayout()\Page = ListIndex(gThemePageContainers()) + 1
-        Break
-      EndIf
-    Next
-    gUiLayout()\X = pt\x
-    gUiLayout()\Y = pt\y
-    gUiLayout()\Width = rc\right - rc\left
-    gUiLayout()\Height = rc\bottom - rc\top
-  EndIf
+  AddElement(gUiLayout())
+  gUiLayout()\Hwnd = hwnd
+  gUiLayout()\Gadget = GetDlgCtrlID_(hwnd)
+  gUiLayout()\Parent = GetParent_(hwnd)
+  ForEach gThemePageContainers()
+    If GadgetID(gThemePageContainers()) = hwnd Or IsChild_(GadgetID(gThemePageContainers()), hwnd)
+      gUiLayout()\Page = ListIndex(gThemePageContainers()) + 1
+      Break
+    EndIf
+  Next
   ProcedureReturn #True
 EndProcedure
 
 Procedure StoreUiBaseLayout()
-  Protected rc.RECT
   ClearList(gUiLayout())
   gLayoutWidth = 0
   gLayoutHeight = 0
   gThemeInitialized = #False
-  If IsWindow(#WindowMain)
-    If GetClientRect_(WindowID(#WindowMain), @rc)
-      gUiBaseClientWidth = rc\right - rc\left
-      gUiBaseClientHeight = rc\bottom - rc\top
-    Else
-      gUiBaseClientWidth = DesktopScaledX(#MainWindowBaseWidth)
-      gUiBaseClientHeight = DesktopScaledY(#MainWindowBaseHeight)
-    EndIf
-    EnumChildWindows_(WindowID(#WindowMain), @StoreUiChildLayoutCallback(), 0)
-  EndIf
+  EnumChildWindows_(WindowID(#WindowMain), @StoreUiChildLayoutCallback(), 0)
 EndProcedure
 
 Procedure ApplyPlanListColumnWidths()
@@ -220,11 +198,11 @@ Procedure ApplyPlanListColumnWidths()
   listWidth = GadgetWidth(#GadgetPlanList)
   listX = GadgetX(#GadgetPlanList)
   inset = UiScaledCoord(4, gUiScale)
-  planWidth = UiScaledCoord(176, gUiScale)
-  installedWidth = UiScaledCoord(78, gUiScale)
+  planWidth = UiScaledCoord(156, gUiScale)
+  installedWidth = UiScaledCoord(80, gUiScale)
   purposeWidth = listWidth - planWidth - installedWidth - UiScaledCoord(12, gUiScale)
-  If purposeWidth < UiScaledCoord(260, gUiScale)
-    purposeWidth = UiScaledCoord(260, gUiScale)
+  If purposeWidth < UiScaledCoord(96, gUiScale)
+    purposeWidth = UiScaledCoord(96, gUiScale)
   EndIf
   SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, planWidth, 0)
   SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, installedWidth, 1)
@@ -251,8 +229,8 @@ Procedure HidePlanListNativeHeader()
 EndProcedure
 
 Procedure ApplyPanelTabSpacing()
-  Protected paddingX.i = UiDpiScaleX(6)
-  Protected paddingY.i = UiDpiScaleY(3)
+  Protected paddingX.i = DesktopScaledX(10)
+  Protected paddingY.i = DesktopScaledY(7)
   If IsGadget(#GadgetPanel) = #False
     ProcedureReturn
   EndIf
@@ -265,35 +243,21 @@ EndProcedure
 
 Procedure BeginThemeTab()
   Protected container.i
-  Protected width.i = #MainWindowBaseWidth - 24
-  Protected height.i = #MainWindowBaseHeight - 94
-  If IsGadget(#GadgetPanel)
-    width = GetGadgetAttribute(#GadgetPanel, #PB_Panel_ItemWidth)
-    height = GetGadgetAttribute(#GadgetPanel, #PB_Panel_ItemHeight)
-  EndIf
-  If width <= 0 : width = #MainWindowBaseWidth - 24 : EndIf
-  If height <= 0 : height = #MainWindowBaseHeight - 94 : EndIf
-  ; A borderless container gives each tab a real paintable surface. It avoids
-  ; relying on the native tab control's white page background in dark mode.
-  ; Keep it inside PureBasic's documented panel item area so the outer tab
-  ; frame remains visible; oversizing this container hides the panel frame.
-  container = ContainerGadget(#PB_Any, 0, 0, width, height, #PB_Container_BorderLess)
-  If IsGadget(container)
-    AddElement(gThemePageContainers())
-    gThemePageContainers() = container
-  EndIf
+  container = ScrollAreaGadget(#PB_Any, 0, 0, 600, 400, 600, 400, 32, #PB_ScrollArea_BorderLess)
+  AddElement(gThemePageContainers())
+  gThemePageContainers() = container
 EndProcedure
 
 Procedure.s PanelTabTitle(index.i)
   Select index
     Case 0 : ProcedureReturn "Overview"
     Case 1 : ProcedureReturn "Plans"
-    Case 2 : ProcedureReturn "Battery Saver"
-    Case 3 : ProcedureReturn "PowerPilot Log"
-    Case 4 : ProcedureReturn "Battery Graph"
-    Case 5 : ProcedureReturn "Battery Stats"
-    Case 6 : ProcedureReturn "Power Use"
-    Case 7 : ProcedureReturn "Battery Test"
+    Case 2 : ProcedureReturn "Battery saver"
+    Case 3 : ProcedureReturn "Log"
+    Case 4 : ProcedureReturn "Graph"
+    Case 5 : ProcedureReturn "Stats"
+    Case 6 : ProcedureReturn "Power use"
+    Case 7 : ProcedureReturn "Battery test"
     Case 8 : ProcedureReturn "About"
   EndSelect
   ProcedureReturn ""
@@ -440,13 +404,11 @@ Procedure.i DrawThemePanelTab(*draw.DrawItemStruct)
   EndIf
   SetBkMode_(*draw\hDC, #TRANSPARENT)
   SetTextColor_(*draw\hDC, text)
-  If selected And gFontBold
-    oldFont = SelectObject_(*draw\hDC, FontID(gFontBold))
-  ElseIf gFontUi
-    oldFont = SelectObject_(*draw\hDC, FontID(gFontUi))
+  If gFontShell
+    oldFont = SelectObject_(*draw\hDC, FontID(gFontShell))
   EndIf
   rc\top + 1
-  rc\bottom - UiDpiScaleY(1)
+  rc\bottom - DesktopScaledY(1)
   DrawText_(*draw\hDC, title$, Len(title$), @rc, #DT_CENTER | #DT_VCENTER | #DT_SINGLELINE)
   If oldFont
     SelectObject_(*draw\hDC, oldFont)
@@ -521,6 +483,7 @@ Procedure DrawDarkTabBar()
 EndProcedure
 
 Procedure ResizeDarkPanelChrome()
+  Protected pageRect.RECT
   Protected panelX.i
   Protected panelY.i
   Protected panelW.i
@@ -539,12 +502,10 @@ Procedure ResizeDarkPanelChrome()
   panelY = GadgetY(#GadgetPanel)
   panelW = GadgetWidth(#GadgetPanel)
   panelH = GadgetHeight(#GadgetPanel)
-  tabH = GetGadgetAttribute(#GadgetPanel, #PB_Panel_TabHeight)
-  If tabH <= 0
-    tabH = UiScaledCoord(27, gUiScale)
-  EndIf
-  lineSize = UiScaledCoord(1, gUiScale)
-  If lineSize < 1 : lineSize = 1 : EndIf
+  GetClientRect_(GadgetID(#GadgetPanel), @pageRect)
+  SendMessage_(GadgetID(#GadgetPanel), #TCM_ADJUSTRECT, 0, @pageRect)
+  tabH = DesktopUnscaledY(pageRect\top)
+  lineSize = 1
   topY = panelY + tabH
   bottomY = panelY + panelH - lineSize
   rightX = panelX + panelW - lineSize
@@ -671,107 +632,13 @@ Procedure DrawFrameLine(gadget.i, color.i)
   EndIf
 EndProcedure
 
-Procedure DrawThemeFrame(*frame.ThemeFrameLayout)
-  Protected border.i
-  Protected textColor.i
-  Protected titleWidth.i
-  Protected titleHeight.i
-  Protected frameX.i
-  Protected frameRight.i
-  Protected titleX.i
-  Protected titleY.i
-  Protected maxTitleWidth.i
-  Protected topRightX.i
-  Protected topLeftWidth.i
-  Protected topRightWidth.i
-
-  If *frame = 0
-    ProcedureReturn
-  EndIf
-
-  If gThemeDarkActive
-    border = gThemeBorderColor
-    textColor = gThemeTextColor
-  Else
-    border = gThemeBorderColor
-    textColor = RGB(32, 32, 32)
-  EndIf
-
-  If IsGadget(*frame\Gadget)
-    If GetGadgetText(*frame\Gadget) <> *frame\Title
-      *frame\Title = GetGadgetText(*frame\Gadget)
-    EndIf
-  EndIf
-
-  If IsGadget(*frame\TitleGadget)
-    HideGadget(*frame\TitleGadget, #False)
-  EndIf
-  If IsGadget(*frame\TopLeft) : HideGadget(*frame\TopLeft, #False) : EndIf
-  If IsGadget(*frame\TopRight) : HideGadget(*frame\TopRight, #False) : EndIf
-  If IsGadget(*frame\Left) : HideGadget(*frame\Left, #False) : EndIf
-  If IsGadget(*frame\Right) : HideGadget(*frame\Right, #False) : EndIf
-  If IsGadget(*frame\Bottom) : HideGadget(*frame\Bottom, #False) : EndIf
-
-  If IsGadget(*frame\TitleGadget) And IsGadget(*frame\Left) And IsGadget(*frame\Right)
-    If IsWindowEnabled_(GadgetID(*frame\TitleGadget)) = #False
-      textColor = gThemeDisabledTextColor
-    EndIf
-    If gFontBold
-      SetGadgetFont(*frame\TitleGadget, FontID(gFontBold))
-    ElseIf gFontUi
-      SetGadgetFont(*frame\TitleGadget, FontID(gFontUi))
-    EndIf
-    SetGadgetText(*frame\TitleGadget, *frame\Title)
-    SetGadgetColor(*frame\TitleGadget, #PB_Gadget_FrontColor, textColor)
-    SetGadgetColor(*frame\TitleGadget, #PB_Gadget_BackColor, gThemeBackColor)
-
-    titleWidth = UiScaledCoord(16 + (Len(*frame\Title) * 9), gUiScale)
-    titleHeight = UiScaledCoord(24, gUiScale)
-
-    frameX = GadgetX(*frame\Left)
-    frameRight = GadgetX(*frame\Right)
-    titleX = frameX + UiScaledCoord(8, gUiScale)
-    titleY = GadgetY(*frame\Gadget)
-    maxTitleWidth = frameRight - titleX - UiScaledCoord(4, gUiScale)
-    If maxTitleWidth < UiScaledCoord(40, gUiScale)
-      maxTitleWidth = UiScaledCoord(40, gUiScale)
-    EndIf
-    If titleWidth > maxTitleWidth
-      titleWidth = maxTitleWidth
-    EndIf
-    If titleHeight < UiScaledCoord(20, gUiScale)
-      titleHeight = UiScaledCoord(20, gUiScale)
-    EndIf
-    ResizeGadget(*frame\TitleGadget, titleX, titleY, titleWidth, titleHeight)
-
-    topLeftWidth = titleX - frameX - UiScaledCoord(2, gUiScale)
-    If topLeftWidth < 1 : topLeftWidth = 1 : EndIf
-    ResizeGadget(*frame\TopLeft, frameX, GadgetY(*frame\TopLeft), topLeftWidth, GadgetHeight(*frame\TopLeft))
-    topRightX = titleX + titleWidth
-    topRightWidth = frameRight - topRightX + 1
-    If topRightWidth < 1 : topRightWidth = 1 : EndIf
-    ResizeGadget(*frame\TopRight, topRightX, GadgetY(*frame\TopRight), topRightWidth, GadgetHeight(*frame\TopRight))
-  EndIf
-
-  DrawFrameLine(*frame\TopLeft, border)
-  DrawFrameLine(*frame\TopRight, border)
-  DrawFrameLine(*frame\Left, border)
-  DrawFrameLine(*frame\Right, border)
-  DrawFrameLine(*frame\Bottom, border)
-EndProcedure
-
+; A heading and a single divider group related controls without a box
+; around every field. Keep the title handles for tooltips and enable state.
 Procedure DrawThemeFrames(page.i = 0)
   ForEach gThemeFrames()
     If page = 0 Or gThemeFrames()\Page = page
-      DrawThemeFrame(@gThemeFrames())
+      DrawFrameLine(gThemeFrames()\Divider, gThemeBorderColor)
     EndIf
-  Next
-EndProcedure
-
-Procedure SendThemeFramesToBack()
-  ForEach gThemeFrames()
-    ; Line-only frames live outside the active controls. Keeping their natural
-    ; creation order avoids native FrameGadget z-order problems in panels.
   Next
 EndProcedure
 
@@ -780,46 +647,12 @@ Procedure DrawThemeSurfaces(drawGraph.i = #True)
     DrawBatteryGraph()
   EndIf
   DrawThemeFrames()
-  SendThemeFramesToBack()
   DrawDarkTabBar()
   DrawDarkPanelBorderLines()
 EndProcedure
 
 Procedure SetThemeFrameTitle(gadget.i, title$)
-  ForEach gThemeFrames()
-    If gThemeFrames()\Gadget = gadget
-      If gThemeFrames()\Title <> title$
-        gThemeFrames()\Title = title$
-      EndIf
-      DrawThemeFrame(@gThemeFrames())
-      ProcedureReturn
-    EndIf
-  Next
-EndProcedure
-
-Procedure.i ThemedFrameGadget(x.i, y.i, width.i, height.i, title$)
-  Protected titleGadget.i
-  Protected lineY.i = y + 12
-  Protected titleWidth.i = 120
-  ; Native FrameGadget borders repaint inconsistently inside the themed tab
-  ; container, especially when switching Light/Dark. Use 1-pixel line gadgets
-  ; plus a title label instead of a full overlay canvas so controls stay active.
-  titleGadget = TextGadget(#PB_Any, x + 8, y, titleWidth, 22, title$)
-  If IsGadget(titleGadget)
-    AddElement(gThemeFrames())
-    gThemeFrames()\Gadget = titleGadget
-    gThemeFrames()\Page = ListSize(gThemePageContainers())
-    gThemeFrames()\TitleGadget = titleGadget
-    gThemeFrames()\TopLeft = CanvasGadget(#PB_Any, x, lineY, 6, 1)
-    gThemeFrames()\TopRight = CanvasGadget(#PB_Any, x + 8 + titleWidth, lineY, width - titleWidth - 8, 1)
-    gThemeFrames()\Left = CanvasGadget(#PB_Any, x, lineY, 1, height - 13)
-    gThemeFrames()\Right = CanvasGadget(#PB_Any, x + width - 1, lineY, 1, height - 13)
-    gThemeFrames()\Bottom = CanvasGadget(#PB_Any, x, y + height - 2, width, 1)
-    gThemeFrames()\Title = title$
-    DrawThemeFrame(@gThemeFrames())
-    SendThemeFramesToBack()
-  EndIf
-  ProcedureReturn titleGadget
+  If GetGadgetText(gadget) <> title$ : SetGadgetText(gadget, title$) : EndIf
 EndProcedure
 
 Procedure.i WindowsAppsUseDarkTheme()
@@ -962,17 +795,17 @@ Procedure LayoutBatteryCompareWindow()
   If IsWindow(#WindowBatteryCompare) = #False
     ProcedureReturn
   EndIf
-  ResizeWindow(#WindowBatteryCompare, #PB_Ignore, #PB_Ignore, UiScaleInt(474), UiScaleInt(294))
-  If gFontUi
-    If IsGadget(#GadgetBatteryCompareInfo) : SetGadgetFont(#GadgetBatteryCompareInfo, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetBatteryCompareStage) : SetGadgetFont(#GadgetBatteryCompareStage, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetBatteryCompareCountdown) : SetGadgetFont(#GadgetBatteryCompareCountdown, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetBatteryCompareCancel) : SetGadgetFont(#GadgetBatteryCompareCancel, FontID(gFontUi)) : EndIf
+  ResizeWindow(#WindowBatteryCompare, #PB_Ignore, #PB_Ignore, 474, 294)
+  If gFontShell
+    If IsGadget(#GadgetBatteryCompareInfo) : SetGadgetFont(#GadgetBatteryCompareInfo, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetBatteryCompareStage) : SetGadgetFont(#GadgetBatteryCompareStage, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetBatteryCompareCountdown) : SetGadgetFont(#GadgetBatteryCompareCountdown, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetBatteryCompareCancel) : SetGadgetFont(#GadgetBatteryCompareCancel, FontID(gFontShell)) : EndIf
   EndIf
-  If IsGadget(#GadgetBatteryCompareInfo) : ResizeGadget(#GadgetBatteryCompareInfo, UiScaleInt(16), UiScaleInt(18), UiScaleInt(442), UiScaleInt(142)) : EndIf
-  If IsGadget(#GadgetBatteryCompareStage) : ResizeGadget(#GadgetBatteryCompareStage, UiScaleInt(16), UiScaleInt(174), UiScaleInt(442), UiScaleInt(28)) : EndIf
-  If IsGadget(#GadgetBatteryCompareCountdown) : ResizeGadget(#GadgetBatteryCompareCountdown, UiScaleInt(16), UiScaleInt(210), UiScaleInt(442), UiScaleInt(28)) : EndIf
-  If IsGadget(#GadgetBatteryCompareCancel) : ResizeGadget(#GadgetBatteryCompareCancel, UiScaleInt(340), UiScaleInt(248), UiScaleInt(104), UiScaleInt(28)) : EndIf
+  If IsGadget(#GadgetBatteryCompareInfo) : ResizeGadget(#GadgetBatteryCompareInfo, 16, 18, 442, 142) : EndIf
+  If IsGadget(#GadgetBatteryCompareStage) : ResizeGadget(#GadgetBatteryCompareStage, 16, 174, 442, 28) : EndIf
+  If IsGadget(#GadgetBatteryCompareCountdown) : ResizeGadget(#GadgetBatteryCompareCountdown, 16, 210, 442, 28) : EndIf
+  If IsGadget(#GadgetBatteryCompareCancel) : ResizeGadget(#GadgetBatteryCompareCancel, 340, 248, 104, 28) : EndIf
   CenterPopupOverMain(#WindowBatteryCompare)
 EndProcedure
 
@@ -1028,13 +861,13 @@ Procedure LayoutThemedNoticeWindow()
   If IsWindow(#WindowThemedNotice) = #False
     ProcedureReturn
   EndIf
-  ResizeWindow(#WindowThemedNotice, #PB_Ignore, #PB_Ignore, UiScaleInt(440), UiScaleInt(158))
-  If gFontUi
-    If IsGadget(#GadgetThemedNoticeMessage) : SetGadgetFont(#GadgetThemedNoticeMessage, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetThemedNoticeOk) : SetGadgetFont(#GadgetThemedNoticeOk, FontID(gFontUi)) : EndIf
+  ResizeWindow(#WindowThemedNotice, #PB_Ignore, #PB_Ignore, 440, 158)
+  If gFontShell
+    If IsGadget(#GadgetThemedNoticeMessage) : SetGadgetFont(#GadgetThemedNoticeMessage, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetThemedNoticeOk) : SetGadgetFont(#GadgetThemedNoticeOk, FontID(gFontShell)) : EndIf
   EndIf
-  If IsGadget(#GadgetThemedNoticeMessage) : ResizeGadget(#GadgetThemedNoticeMessage, UiScaleInt(24), UiScaleInt(34), UiScaleInt(392), UiScaleInt(48)) : EndIf
-  If IsGadget(#GadgetThemedNoticeOk) : ResizeGadget(#GadgetThemedNoticeOk, UiScaleInt(324), UiScaleInt(104), UiScaleInt(92), UiScaleInt(28)) : EndIf
+  If IsGadget(#GadgetThemedNoticeMessage) : ResizeGadget(#GadgetThemedNoticeMessage, 24, 34, 392, 48) : EndIf
+  If IsGadget(#GadgetThemedNoticeOk) : ResizeGadget(#GadgetThemedNoticeOk, 324, 104, 92, 28) : EndIf
   CenterPopupOverMain(#WindowThemedNotice)
 EndProcedure
 
@@ -1096,19 +929,19 @@ Procedure LayoutProcessHandlingWindow()
   If IsWindow(#WindowProcessHandling) = #False
     ProcedureReturn
   EndIf
-  ResizeWindow(#WindowProcessHandling, #PB_Ignore, #PB_Ignore, UiScaleInt(860), UiScaleInt(458))
-  If gFontUi
-    If IsGadget(#GadgetProcessHandlingInfo) : SetGadgetFont(#GadgetProcessHandlingInfo, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetProcessHandlingStatus) : SetGadgetFont(#GadgetProcessHandlingStatus, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetProcessHandlingList) : SetGadgetFont(#GadgetProcessHandlingList, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetProcessHandlingRefresh) : SetGadgetFont(#GadgetProcessHandlingRefresh, FontID(gFontUi)) : EndIf
-    If IsGadget(#GadgetProcessHandlingClose) : SetGadgetFont(#GadgetProcessHandlingClose, FontID(gFontUi)) : EndIf
+  ResizeWindow(#WindowProcessHandling, #PB_Ignore, #PB_Ignore, 860, 458)
+  If gFontShell
+    If IsGadget(#GadgetProcessHandlingInfo) : SetGadgetFont(#GadgetProcessHandlingInfo, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetProcessHandlingStatus) : SetGadgetFont(#GadgetProcessHandlingStatus, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetProcessHandlingList) : SetGadgetFont(#GadgetProcessHandlingList, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetProcessHandlingRefresh) : SetGadgetFont(#GadgetProcessHandlingRefresh, FontID(gFontShell)) : EndIf
+    If IsGadget(#GadgetProcessHandlingClose) : SetGadgetFont(#GadgetProcessHandlingClose, FontID(gFontShell)) : EndIf
   EndIf
-  If IsGadget(#GadgetProcessHandlingInfo) : ResizeGadget(#GadgetProcessHandlingInfo, UiScaleInt(18), UiScaleInt(16), UiScaleInt(824), UiScaleInt(48)) : EndIf
-  If IsGadget(#GadgetProcessHandlingList) : ResizeGadget(#GadgetProcessHandlingList, UiScaleInt(18), UiScaleInt(78), UiScaleInt(824), UiScaleInt(286)) : EndIf
-  If IsGadget(#GadgetProcessHandlingStatus) : ResizeGadget(#GadgetProcessHandlingStatus, UiScaleInt(18), UiScaleInt(376), UiScaleInt(824), UiScaleInt(22)) : EndIf
-  If IsGadget(#GadgetProcessHandlingRefresh) : ResizeGadget(#GadgetProcessHandlingRefresh, UiScaleInt(618), UiScaleInt(414), UiScaleInt(104), UiScaleInt(28)) : EndIf
-  If IsGadget(#GadgetProcessHandlingClose) : ResizeGadget(#GadgetProcessHandlingClose, UiScaleInt(738), UiScaleInt(414), UiScaleInt(104), UiScaleInt(28)) : EndIf
+  If IsGadget(#GadgetProcessHandlingInfo) : ResizeGadget(#GadgetProcessHandlingInfo, 18, 16, 824, 48) : EndIf
+  If IsGadget(#GadgetProcessHandlingList) : ResizeGadget(#GadgetProcessHandlingList, 18, 78, 824, 286) : EndIf
+  If IsGadget(#GadgetProcessHandlingStatus) : ResizeGadget(#GadgetProcessHandlingStatus, 18, 376, 824, 22) : EndIf
+  If IsGadget(#GadgetProcessHandlingRefresh) : ResizeGadget(#GadgetProcessHandlingRefresh, 618, 414, 104, 28) : EndIf
+  If IsGadget(#GadgetProcessHandlingClose) : ResizeGadget(#GadgetProcessHandlingClose, 738, 414, 104, 28) : EndIf
   LayoutProcessHandlingSpinner()
   If IsGadget(#GadgetProcessHandlingList)
     DrawProcessHandlingCanvas()
@@ -1296,6 +1129,8 @@ Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
   ProcedureReturn DefWindowProc_(hwnd, message, wParam, lParam)
 EndProcedure
 
+Declare ApplyMainWindowLayoutScale()
+
 Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   Protected dark.i = ThemeUsesDarkMode()
   Protected gadget.i
@@ -1351,6 +1186,11 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
       SubclassThemePage(GadgetID(gThemePageContainers()))
     EndIf
   Next
+  ; A ScrollArea owns a separate inner HWND. It receives WM_NOTIFY for
+  ; the virtual log as well as background and label color requests.
+  ForEach gThemeFrames()
+    SubclassThemePage(GetParent_(GadgetID(gThemeFrames()\Gadget)))
+  Next
 
   themeLibrary = OpenLibrary(#PB_Any, "uxtheme.dll")
   ForEach gUiLayout()
@@ -1396,6 +1236,7 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
       EndIf
     EndIf
   Next
+  ApplyThemeFieldGadget(#GadgetZoom, dark)
   ApplyThemeFieldGadget(#GadgetThemeMode, dark)
   ApplyThemeFieldGadget(#GadgetPlanList, dark)
   ApplyThemeFieldGadget(#GadgetPlanSummary, dark)
@@ -1433,6 +1274,9 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   ApplyBatteryCompareWindowTheme()
   ApplyThemedNoticeWindowTheme()
   ApplyProcessHandlingWindowTheme()
+  ; Drawing the native tabs differently can change the page bounds.
+  gLayoutWidth = 0
+  ApplyMainWindowLayoutScale()
   If gPlanFollowBusy
     DrawPlanFollowSpinner()
   EndIf
@@ -1501,94 +1345,7 @@ Procedure ApplyAppThemeVisibleRefresh()
   RedrawWindow_(hwnd, 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN | #RDW_UPDATENOW)
 EndProcedure
 
-Procedure ApplyMainWindowLayoutScale()
-  Protected rc.RECT
-  Protected changed.i, page.i
-  Protected dpiX.i = DesktopScaledX(100), dpiY.i = DesktopScaledY(100)
-  Protected updateFonts.i
-  Protected width.i
-  Protected height.i
-  Protected shellScaleX.d
-  Protected shellScaleY.d
-  Protected contentScaleX.d
-  Protected contentScaleY.d
-  Protected gadgetScaleX.d
-  Protected gadgetScaleY.d
-  Protected fontScale.d
-  Protected fontSize.i
-  If IsWindow(#WindowMain) = #False Or ListSize(gUiLayout()) = 0
-    ProcedureReturn
-  EndIf
-  If IsIconic_(WindowID(#WindowMain))
-    ProcedureReturn
-  EndIf
-  If GetClientRect_(WindowID(#WindowMain), @rc)
-    width = rc\right - rc\left
-    height = rc\bottom - rc\top
-  Else
-    width = DesktopScaledX(WindowWidth(#WindowMain))
-    height = DesktopScaledY(WindowHeight(#WindowMain))
-  EndIf
-  If width <= 0 Or height <= 0
-    ProcedureReturn
-  EndIf
-  ; Resize the selected page now. Each other page catches up once on entry.
-  page = GetGadgetState(#GadgetPanel) + 1
-  changed = Bool(width <> gLayoutWidth Or height <> gLayoutHeight Or dpiX <> gLayoutDpiX Or dpiY <> gLayoutDpiY)
-  If changed
-    Dim gPageLaidOut.i(ListSize(gThemePageContainers()))
-  ElseIf page >= 0 And page <= ArraySize(gPageLaidOut()) And gPageLaidOut(page)
-    ProcedureReturn
-  EndIf
-  If page > 0 And page <= ArraySize(gPageLaidOut()) : gPageLaidOut(page) = #True : EndIf
-  updateFonts = Bool(gLayoutWidth = 0 Or dpiX <> gLayoutDpiX Or dpiY <> gLayoutDpiY)
-  gLayoutWidth = width
-  gLayoutHeight = height
-  gLayoutDpiX = dpiX
-  gLayoutDpiY = dpiY
-  If gUiBaseClientWidth <= 0 : gUiBaseClientWidth = DesktopScaledX(#MainWindowBaseWidth) : EndIf
-  If gUiBaseClientHeight <= 0 : gUiBaseClientHeight = DesktopScaledY(#MainWindowBaseHeight) : EndIf
-  shellScaleX = width / gUiBaseClientWidth
-  shellScaleY = height / gUiBaseClientHeight
-  If shellScaleX < #MainWindowMinScale : shellScaleX = #MainWindowMinScale : EndIf
-  If shellScaleY < #MainWindowMinScale : shellScaleY = #MainWindowMinScale : EndIf
-  contentScaleX = shellScaleX
-  contentScaleY = shellScaleY
-  fontScale = contentScaleX
-  If contentScaleY < fontScale : fontScale = contentScaleY : EndIf
-  gUiScale = fontScale
-  fontSize = ClampInt(Round(#UiFontBaseSize * fontScale, #PB_Round_Nearest), #UiFontMinSize, #UiFontMaxSize)
-  If gUiFontSize <> fontSize : updateFonts = #True : EndIf
-  EnsureUiFonts(fontSize)
-  ForEach gUiLayout()
-    If gUiLayout()\Page <> page And (gUiLayout()\Page <> 0 Or Not changed) : Continue : EndIf
-    If IsWindow_(gUiLayout()\Hwnd)
-      gadgetScaleX = contentScaleX
-      gadgetScaleY = contentScaleY
-      If gUiLayout()\Parent = WindowID(#WindowMain)
-        gadgetScaleX = shellScaleX
-        gadgetScaleY = shellScaleY
-      EndIf
-      SetWindowPos_(gUiLayout()\Hwnd, 0, UiScaledCoord(gUiLayout()\X, gadgetScaleX), UiScaledCoord(gUiLayout()\Y, gadgetScaleY), UiScaledCoord(gUiLayout()\Width, gadgetScaleX), UiScaledCoord(gUiLayout()\Height, gadgetScaleY), #SWP_NOZORDER | #SWP_NOACTIVATE | #SWP_NOREDRAW)
-    EndIf
-  Next
-  If updateFonts : ApplyUiFontsToLayout() : EndIf
-  SetDarkPanelChromeVisible(gThemeDarkActive)
-  DrawThemeFrames(page)
-  SendThemeFramesToBack()
-  DrawDarkTabBar()
-  DrawDarkPanelBorderLines()
-  ApplyPlanListColumnWidths()
-  LayoutPlanFollowSpinner()
-  LayoutBatteryCompareWindow()
-  LayoutThemedNoticeWindow()
-  LayoutProcessHandlingWindow()
-  If changed And BatteryGraphTabVisible() And IsGadget(#GadgetBatteryGraph)
-    DrawBatteryGraph()
-  EndIf
-  ; Repaint the final positions together, including the native controls.
-  RedrawWindow_(WindowID(#WindowMain), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_FRAME | #RDW_ALLCHILDREN)
-EndProcedure
+XIncludeFile "PowerPilot_TabLayout.pb"
 
 ; Minimal x64 CPUID wrapper. RBX is preserved because it is nonvolatile on
 ; Windows x64 and PureBasic expects it to survive inline assembly blocks.

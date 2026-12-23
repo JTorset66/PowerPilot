@@ -1,6 +1,6 @@
 # PowerPilot
 
-[Download PowerPilot v1.3.2612.32377 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.32377) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
+[Download PowerPilot v1.3.2612.32460 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.32460) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
 
 PowerPilot is a Windows x64 tray app for three things:
 
@@ -42,13 +42,13 @@ Useful settings:
 
 - `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
 - `Keep settings` keeps your PowerPilot settings during reinstall or update.
-- `Keep screen on` asks Windows to keep the display awake while checked. PowerPilot also nudges the display idle timer shortly before the current plan would dim or turn the screen off, without changing your brightness.
-- `Blank & stay on` selects the Windows Blank screen saver for your account. It keeps your existing delay (15 minutes if unset) and sign-in requirement. It sets display-off timers to Never on all three PowerPilot plans, including while locked, on AC and battery. It pauses `Keep screen on` so simulated mouse movement cannot dismiss the saver. Sleep, lid actions and monitor firmware still apply. This uses more power than switching the display off.
-  Uncheck it to restore the previous saver and timers. This setting survives exiting the app. PowerPilot keeps restore data in `blank-screen.ini` under the current user's PowerPilot settings folder, outside exported settings. Standard Windows plans keep their own display timers.
+- **Screen saver mode** keeps the display powered on all three PowerPilot plans, including while locked, on AC and battery. Choose any saver, wait time and sign-in behavior in **Screen saver settings**. Choose Blank for a black screen. With None, the desktop stays visible. Sleep, lid actions and monitor firmware still apply.
+  Clear the option to restore the display timers. It survives app exit. Local recovery data stays in `blank-screen.ini` for compatibility with older versions. Windows keeps your chosen saver. Old forced-Blank backups restore the previous saver if Blank is still selected.
+- **Zoom** on Overview sets the tab content size from 80% to 200% relative to Windows display scaling. When you resize or restore the window, each tab fits sections side by side where there is room and stacks them where needed. The graph and log expand with the window. Zoom stays fixed.
 - `Show tips` enables hover explanations in the app.
 - `Theme` can follow the Windows app theme or force PowerPilot to Light or Dark.
 
-Behavior checkboxes such as `Start with Windows`, `Keep settings`, `Keep screen on`, `Show tips`, `Throttle background`, and `Deep idle saver` save after a short debounce so rapid on/off clicks settle to the final visible state.
+PowerPilot waits briefly before saving changes to startup, settings retention, tips and background processing so that rapid clicks save the final choice.
 
 The main window uses native PureBasic tabs for navigation. The tab page itself
 is sized to PureBasic's reported panel item area, while section boxes use

@@ -78,7 +78,7 @@ When "Start with Windows" is enabled:
 The main window is built once and then hidden or shown. The tray path should
 not rebuild the whole interface each time you click the tray icon.
 
-Use "Hide" to hide the window while keeping PowerPilot running. Use "Exit" to
+Use "Hide to tray" to keep PowerPilot running. Use "Exit" to
 stop the application and remove the tray icon.
 
 Hidden local helpers:
@@ -136,20 +136,18 @@ The main window uses one tab strip:
 
 1. Overview
 2. Plans
-3. Battery Saver
-4. PowerPilot Log
-5. Battery Graph
-6. Battery Stats
-7. Power Use
-8. Battery Test
+3. Battery saver
+4. Log
+5. Graph
+6. Stats
+7. Power use
+8. Battery test
 9. About
 
-The tab names are intentionally descriptive. The tab strip keeps the normal
-Windows panel behavior and adds a little extra caption padding so each tab is
-easier to distinguish. The page area is sized to the real PureBasic panel item
-area so the outer tab frame stays visible. Section boxes are drawn as thin
-line frames instead of heavy overlay panels, which keeps controls clickable in
-both Light and Dark themes.
+The window starts at a size that fits the Windows work area and display
+scaling. In narrower windows, tab names wrap and sections stack. Use the
+scroll bars to reach content that does not fit. The Log and Graph expand
+with the window. Resizing keeps your chosen text and control sizes.
 
 
 6. Overview Tab
@@ -157,7 +155,7 @@ both Light and Dark themes.
 
 The Overview tab is the dashboard.
 
-Live State:
+Current status
 
 - Active plan
   The Windows power plan currently active.
@@ -217,34 +215,33 @@ Overview settings:
   Keeps PowerPilot settings and edited managed plans across reinstall/update
   flows where possible.
 
-- Keep screen on
-  Keeps the display awake while checked. PowerPilot asks Windows to prevent
-  display dim/off and nudges the display idle timer shortly before the
-  current plan would dim or turn the screen off. It does not change the
-  current brightness.
+- Zoom
+  Choose 80% to 200% for text and controls on all nine tabs. The default
+  100% uses your Windows display scaling. PowerPilot remembers your choice.
+  After Restore Down or a resize, each tab fits sections side by side
+  where there is room and stacks them where needed. Zoom stays the same.
 
-- Blank & stay on
-  Select this on Overview to let the display go black without switching
-  it off. Move the mouse or press a key to return. Windows still requires
-  sign-in if you had that enabled. To change the delay, open Screen Saver
-  Settings in Windows. PowerPilot uses 15 minutes if no delay is set.
+- Screen saver mode
+  Open Screen saver settings to choose any Windows screen saver, wait time
+  and sign-in behavior. Choose Blank for a black screen or another saver
+  for animation. If Windows is set to None, the desktop stays visible.
 
-  Blank applies to your Windows account. PowerPilot sets the normal and
-  locked display timers to Never for its three plans on AC and battery.
-  It pauses Keep screen on so pointer nudges do not interrupt the saver.
-  This uses more battery power. Sleep can still turn the screen off,
-  particularly on the Battery plan. Other Windows plans keep their timers.
+  Select Screen saver mode to keep the display powered on all three
+  PowerPilot plans while idle or locked, on AC and battery. Sleep and
+  lid actions still apply. A powered display uses more battery.
 
-  This choice survives Exit. Clear it to restore your previous saver and
-  display timers. The local blank-screen.ini file holds the restore data.
+  The option remains active after Exit. Clear it to restore the display
+  timers. Windows keeps your screen saver settings. On an upgrade from
+  the older Blank mode, clearing the option restores the previous saver
+  only if the forced Blank saver is still selected.
 
 - Show tips
   Enables or disables hover tooltips.
 
 The behavior checkboxes in Overview and Runtime Saver save after a short
 debounce so rapid on/off clicks settle to the final visible state. This
-includes Start with Windows, Keep settings, Keep screen on, Show tips,
-Throttle background, and Deep idle saver.
+includes Start with Windows, Keep settings, Show tips, Throttle background
+processes, and Deep idle saver.
 
 - Theme
   Controls the app colors. Windows follows the current Windows app theme.
@@ -254,7 +251,7 @@ Throttle background, and Deep idle saver.
 
 Bottom buttons:
 
-- Hide
+- Hide to tray
   Hides the window to the notification area.
 
 - Exit
@@ -1017,8 +1014,7 @@ For normal use:
 
 - Enable Start with Windows.
 - Keep settings enabled.
-- Leave Keep screen on off unless you deliberately want the display to stay
-  awake for a session.
+- Use Screen saver mode if you want the display to stay powered until sleep.
 - Leave Show tips enabled until the layout is familiar.
 - Leave Theme on Windows unless you want to force Light or Dark.
 - Use Follow Windows unless you specifically want a custom threshold or Battery plan always.

@@ -1,14 +1,14 @@
-# Read-only integration check. Select Blank & stay on in the tray app first.
+# Read-only integration check for Screen saver mode and the current Windows saver.
 $ErrorActionPreference = 'Stop'
 $state = Join-Path $env:APPDATA 'PowerPilot\blank-screen.ini'
 if (!(Test-Path $state) -or !(Select-String -LiteralPath $state -Pattern '^Ready=1$' -Quiet)) {
-    throw 'Select Blank & stay on first.'
+    throw 'Enable Screen saver mode first.'
 }
 $desktop = Get-ItemProperty 'HKCU:\Control Panel\Desktop'
-if ($desktop.'SCRNSAVE.EXE' -notlike '*\scrnsave.scr' -or $desktop.ScreenSaveActive -ne '1' -or [int]$desktop.ScreenSaveTimeOut -le 0) {
-    throw 'Windows Blank screen saver is not active with a positive delay.'
+if (!$desktop.'SCRNSAVE.EXE' -or $desktop.ScreenSaveActive -ne '1' -or [int]$desktop.ScreenSaveTimeOut -le 0) {
+    throw 'Choose a screen saver and a positive wait time in Windows.'
 }
-"Blank screen saver delay $($desktop.ScreenSaveTimeOut) seconds"
+"Windows screen saver $([IO.Path]::GetFileName($desktop.'SCRNSAVE.EXE')), delay $($desktop.ScreenSaveTimeOut) seconds"
 $schemes = powercfg.exe /list
 foreach ($plan in 'Maximum', 'Balanced', 'Battery') {
     $match = [regex]::Match(($schemes -join ' '), "([0-9a-fA-F-]{36})\s+\(PowerPilot $plan\)")

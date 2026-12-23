@@ -32,7 +32,9 @@ Use this checklist for public PowerPilot releases.
 - Test-launch the built executable on Windows.
 - Test-install the built installer on Windows.
 - Upgrade from a running older tray version and check that one new instance starts automatically.
-- Toggle `Blank & stay on` on Overview. Run `.\tests\blank-screen-check.ps1` with all three plans installed. Verify that disabling the option restores the previous saver and timers, then return it to the user's choice.
+- Test Screen saver mode on Overview with both Blank and an animated Windows saver. Run `.\tests\blank-screen-check.ps1` with all three plans installed. Verify that disabling restores timers while preserving the selected saver, then return to the user's choices.
+- Run the logic and GUI regression suites. Check tab wrapping, scrolling, saved Zoom and fixed font size during resizing at the user's Windows display scale.
+- At 125% zoom on a desktop that fits the default 1000 × 796 window, maximize and restore PowerPilot. Check that Battery runtime and Hardware stay side by side and the Battery test buttons fit beside Windows readings. Narrow the window until these sections stack.
 - Confirm the installer "Read Included Files" page opens the README, license, and third-party notices.
 - Confirm the app starts in the tray after install.
 - Confirm reinstall/repair closes older running `PowerPilot_V*.exe` processes and leaves only the current app executable in `Program Files\PowerPilot`.

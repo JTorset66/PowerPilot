@@ -21,9 +21,15 @@ EndProcedure
 
 Procedure RefreshBlankScreenControls()
   SetGadgetState(#GadgetBlankScreen, gBlankScreen)
-  ; The existing stay-awake mode injects mouse movement, which would dismiss Blank.
-  SetGadgetState(#GadgetKeepScreenAwake, Bool(gSettings\KeepScreenAwake And Not gBlankScreen))
-  DisableGadget(#GadgetKeepScreenAwake, gBlankScreen)
+EndProcedure
+
+; Windows owns the saver selection, preview, timeout and sign-in options.
+Procedure OpenScreenSaverSettings()
+  Protected system$ = Space(#MAX_PATH)
+  GetSystemDirectory_(@system$, #MAX_PATH)
+  If RunProgram(PeekS(@system$) + "\control.exe", "desk.cpl,,@screensaver", "") = 0
+    MessageRequester(#AppName$, "Open Screen Saver Settings from Windows Settings to choose your screen saver.", #PB_MessageRequester_Warning)
+  EndIf
 EndProcedure
 
 Procedure.i ApplyBlankScreenTimers(schemeGuid$, enable.i)
@@ -60,32 +66,31 @@ Procedure.i ApplyBlankScreenTimers(schemeGuid$, enable.i)
   ProcedureReturn #True
 EndProcedure
 
-Procedure.i SaveBlankScreenState(previous$, active.l, seconds.l)
+Procedure.i SaveBlankScreenState()
   Protected file.i, path$ = BlankScreenFile()
   EnsureSettingsDirectory()
   file = CreateFile(#PB_Any, path$ + ".tmp")
   If Not file : ProcedureReturn #False : EndIf
   WriteStringFormat(file, #PB_Unicode)
   WriteStringN(file, "[Saver]", #PB_Unicode)
-  ; A prefix protects quoted paths from the Windows INI reader.
-  WriteStringN(file, "Previous=!" + previous$, #PB_Unicode)
-  WriteStringN(file, "Active=" + Str(active), #PB_Unicode)
-  WriteStringN(file, "Seconds=" + Str(seconds), #PB_Unicode)
+  ; Mark new backups so disabling this mode never modifies Windows' saver.
+  WriteStringN(file, "TimersOnly=1", #PB_Unicode)
   WriteStringN(file, "Ready=1", #PB_Unicode)
   CloseFile(file)
   If Not MoveFileEx_(path$ + ".tmp", path$, #MOVEFILE_REPLACE_EXISTING)
     ProcedureReturn #False
   EndIf
-  ProcedureReturn Bool(BlankScreenEnabled() And BlankScreenValue("Saver", "Previous") = "!" + previous$)
+  ProcedureReturn Bool(BlankScreenEnabled() And BlankScreenValue("Saver", "TimersOnly") = "1")
 EndProcedure
 
-Procedure.i ChangeBlankSaver(enable.i)
+; Older versions forced Windows Blank and saved the original selection.
+; Restore that legacy backup only if the user has not changed savers.
+Procedure.i RestoreLegacySaver()
   Protected key.i, size.l, result.l, active.l, seconds.l, kind.l
   Protected current$ = Space(2048), target$, saver$ = Space(#MAX_PATH)
   GetSystemDirectory_(@saver$, #MAX_PATH)
   saver$ = PeekS(@saver$) + "\scrnsave.scr"
-  If enable And FileSize(saver$) < 1 : ProcedureReturn #False : EndIf
-  If Not SystemParametersInfo_(#SPI_GETSCREENSAVEACTIVE, 0, @active, 0) Or Not SystemParametersInfo_(#SPI_GETSCREENSAVETIMEOUT, 0, @seconds, 0)
+  If Not SystemParametersInfo_(#SPI_GETSCREENSAVETIMEOUT, 0, @seconds, 0)
     ProcedureReturn #False
   EndIf
   If RegOpenKeyEx_(#HKEY_CURRENT_USER, "Control Panel\Desktop", 0, #KEY_QUERY_VALUE | #KEY_SET_VALUE, @key) <> #ERROR_SUCCESS
@@ -101,28 +106,18 @@ Procedure.i ChangeBlankSaver(enable.i)
     RegCloseKey_(key)
     ProcedureReturn #False
   EndIf
-  If enable
-    If Not SaveBlankScreenState(current$, active, seconds)
-      RegCloseKey_(key)
-      ProcedureReturn #False
-    EndIf
-    target$ = saver$
-    active = #True
-    If seconds <= 0 : seconds = 900 : EndIf
-  Else
-    If LCase(current$) <> LCase(saver$)
-      RegCloseKey_(key)
-      ProcedureReturn #True ; The user selected a different screen saver.
-    EndIf
-    target$ = BlankScreenValue("Saver", "Previous")
-    If Left(target$, 1) <> "!"
-      RegCloseKey_(key)
-      ProcedureReturn #False
-    EndIf
-    target$ = Mid(target$, 2)
-    active = Val(BlankScreenValue("Saver", "Active"))
-    If seconds = 900 And Val(BlankScreenValue("Saver", "Seconds")) = 0 : seconds = 0 : EndIf
+  If LCase(current$) <> LCase(saver$)
+    RegCloseKey_(key)
+    ProcedureReturn #True ; The user selected a different screen saver.
   EndIf
+  target$ = BlankScreenValue("Saver", "Previous")
+  If Left(target$, 1) <> "!"
+    RegCloseKey_(key)
+    ProcedureReturn #False
+  EndIf
+  target$ = Mid(target$, 2)
+  active = Val(BlankScreenValue("Saver", "Active"))
+  If seconds = 900 And Val(BlankScreenValue("Saver", "Seconds")) = 0 : seconds = 0 : EndIf
   If target$ = ""
     result = RegDeleteValue_(key, "SCRNSAVE.EXE")
   Else
@@ -158,7 +153,7 @@ Procedure.i SetBlankScreen(enable.i)
   Protected success.i
   If enable = BlankScreenEnabled() : ProcedureReturn #True : EndIf
   If enable
-    If ChangeBlankSaver(#True) And ChangeBlankTimers(#True)
+    If SaveBlankScreenState() And ChangeBlankTimers(#True)
       gBlankScreen = #True
       ProcedureReturn #True
     EndIf
@@ -166,7 +161,7 @@ Procedure.i SetBlankScreen(enable.i)
     ; Roll back partial writes. Keep recovery data if Windows blocks a restore.
   EndIf
   success = ChangeBlankTimers(#False)
-  If ChangeBlankSaver(#False) And success
+  If success And (BlankScreenValue("Saver", "TimersOnly") = "1" Or RestoreLegacySaver())
     success = DeleteFile(BlankScreenFile())
   Else
     success = #False

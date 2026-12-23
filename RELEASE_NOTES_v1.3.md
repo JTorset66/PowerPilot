@@ -2,37 +2,25 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build **v1.3.2612.32377**.
+Current release build **v1.3.2612.32460**.
 
-## Faster windows and more reliable power plans
+## A better fit for restored windows
 
-PowerPilot v1.3.2612.32377 improves responsiveness when opening the tray window, resizing tabs, browsing a long battery log and viewing running processes.
-
-- Ordinary plan switches reuse installed plans. PowerPilot checks which plan Windows actually activated and reports a failed switch.
-- On systems without a Windows power mode reading, “Balanced (Recommended)” now selects Balanced. The letters “eco” inside another word no longer select Battery.
-- Plan comparisons stop if the active plan changes or a switch fails. A manual brightness change is preserved, and temporary comparison settings leave the saved plan preference intact.
-- **Keep off** applies to both automatic process controls. Bringing an automatically slowed process to the foreground releases PowerPilot’s automatic control.
-- Cleanup checks for an active standard plan and matches only known current and legacy plan names. Avoid giving a personal plan exactly the same name as a managed plan.
+- **Restore Down** now keeps sections side by side whenever they fit. Each group uses the space available after display scaling, zoom and scrollbars. On narrower windows, sections stack and tab names wrap.
+- **Overview → Zoom** adjusts the contents of all nine tabs from 80% to 200%. At 100%, PowerPilot follows your Windows display scaling. Resizing the window keeps your selected zoom.
+- **Screen saver mode** replaces **Blank & stay on**. Use **Screen saver settings** to choose any Windows screen saver, wait time and sign-in behavior. Choose Blank for a black screen. If you select None, the desktop stays visible.
+- With Screen saver mode enabled, PowerPilot keeps the display powered on its three plans, including while locked, on AC and battery. Sleep and lid settings still apply. Keeping the display powered can use more battery. The separate **Keep screen on** checkbox and its pointer nudges have been removed.
 
 ## Windows x64 downloads
 
-Run `PowerPilot_V1.3.2612.32377_Setup.exe` to install or upgrade. The standalone executable and SHA-256 checksum files are included. Both executables are unsigned.
+Run `PowerPilot_V1.3.2612.32460_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
 
 | File | SHA-256 |
 | --- | --- |
-| `PowerPilot_V1.3.2612.32377_Setup.exe` | `baf77bc463e9c71d64a2b2e414dfde4d0611ce979ed9c9aa49f6fa4b55b79898` |
-| `PowerPilot_V1.3.2612.32377.exe` | `667ff1e4b4a26dac7330d3cd5a37558e076ca69c95d10ca41103b71f06de0263` |
+| `PowerPilot_V1.3.2612.32460_Setup.exe` | `631e6aea9fce6bb6291084a5ef4f43b4f51a4540d4c3296b3b734eef83c9f934` |
+| `PowerPilot_V1.3.2612.32460.exe` | `111d3bee59f168a594bfa9ad6e36e42e20f7a3f6e15040cdcbb359148469f48a` |
 
-## Blank & stay on
-
-Choose **Overview → Blank & stay on** to use the Windows Blank screen saver while keeping the monitor powered. The option keeps your existing delay and sign-in requirement. It uses 15 minutes if no delay is set.
-
-- Prevents idle and lock display shutoff on all three PowerPilot plans, on AC and battery.
-- Pauses pointer nudges from **Keep screen on** so the screen saver can run.
-- Restores the previous screen saver and display timers when cleared.
-- Setup now waits for the previous tray app to close before starting the new version.
-
-Sleep and lid settings still apply. A powered display uses more battery than a switched-off display.
+[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## Highlights
 
@@ -49,8 +37,6 @@ Sleep and lid settings still apply. A powered display uses more battery than a s
 - Battery Graph live status now shows a configurable app-use average, defaulting to 10 minutes.
 - Theme switching now keeps the window visible while locking repaint until the dark/light update is complete.
 - The desktop UI was polished with a Fluent-like light/dark surface, stronger frame titles, and clipping fixes for About, Low Battery Guard, and Battery Graph frame spacing.
-- Overview hardware details are aligned in one left column, with a saved `Zoom factor` selector on the right.
-- View zoom supports 50%, 75%, 100%, 125%, and 150% content scaling without shrinking the window shell.
 - Build and release artifacts now use the `PowerPilot_V1.3...` filename line.
 - Public publisher / Microsoft Store developer name is Dofta, with a GitHub-hosted privacy policy and support contact to avoid exposing a personal email address.
 - Battery Test adds an on-battery `Compare` workflow that measures standard Windows plans against PowerPilot plans with user-selectable Settle/Record minutes, stage/countdown popup guidance, screen-on protection at current brightness, display-idle reset at every stage change, Energy Saver and brightness state in the result, log rows for activation cycles, a saved watt-difference report, and a recommendation when both plans appear limited by display/GPU/platform idle drift.
@@ -70,10 +56,9 @@ Sleep and lid settings still apply. A powered display uses more battery than a s
 - Process Handling now keeps process rows visible even when native CPU-time access is denied and reports native/fallback scan counts in the popup status.
 - The Process Handling spinner is smaller, padded to prevent clipped dots, and paints over the list background so it does not appear as a square block.
 - Process Handling now uses a wider custom canvas table instead of a native ListIcon, with checkboxes only for user actions (`User slow` and `Keep off`) plus plain observed `Auto`, `Other`, and `State` columns; PowerPilot's own process is hidden from this list, and actionable boxes use stronger contrast than the row background.
-- Overview now has a `Keep screen on` checkbox in the PowerPilot section. It asks Windows to keep the display awake and nudges shortly before the current dim/off timeout without changing the user's selected brightness.
 - Heavy PureBasic source regions are now split into include files for Battery Test/Compare, plan/process/power APIs, theme/popups, display/graph refresh, and the custom process table while keeping `PowerPilot_V1.3.pb` as the compile entry point.
 - `Throttle background` can automatically request Efficiency mode for non-foreground processes above about 1% CPU, but only while `PowerPilot Battery` is active and Energy Saver is on.
-- Secondary popups now center over the current PowerPilot window after View scaling is applied and stay clamped to the active monitor work area.
+- Secondary windows use Windows display scaling and stay within the monitor work area.
 
 ## Source And Build
 
@@ -97,5 +82,5 @@ Before publishing a v1.3 release:
 - Run `.\tests\battery-log-regression.ps1`
 - Run `.\build-installer.ps1`
 - Install the generated setup and confirm PowerPilot starts hidden in the tray
-- Confirm `Zoom factor` scales tab contents without shrinking the main window shell
+- Confirm `Zoom` scales tab contents and Restore Down keeps the chosen zoom
 - Confirm About shows Store developer/copyright as Dofta

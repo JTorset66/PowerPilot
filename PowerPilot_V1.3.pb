@@ -11,21 +11,21 @@ EnableExplicit
 ;   commands may run elevated, but the tray app should persist HKCU/AppData data.
 ; - Battery data comes from Windows battery/display APIs and local retained CSV
 ;   rows. PowerPilot does not send telemetry or depend on a background service.
-; - The UI is one fixed tab window with DPI/View scaling. Keep control labels
-;   concise and let tooltips/README carry secondary explanation.
+; - The main window uses DPI-aware logical units and a saved content zoom.
 ;
 ; Source layout:
 ; - Constants, structures, globals, and forward declarations.
 ; - Settings, fixed-plan model, battery telemetry, retained log, and estimates.
 ; - Heavy feature regions are split into XIncludeFile units:
 ;   PowerPilot_BatteryTest.pb, PowerPilot_PlanProcessPowerApi.pb,
-;   PowerPilot_ThemeAndPopups.pb, PowerPilot_DisplayAndGraph.pb, and
+;   PowerPilot_ThemeAndPopups.pb, PowerPilot_TabLayout.pb,
+;   PowerPilot_DisplayAndGraph.pb, PowerPilot_BlankScreen.pb, and
 ;   PowerPilot_ProcessHandlingCanvas.pb.
 ; - Hardware summary helpers for CPU/GPU display text.
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.3.2612.32377"
+#AppVersion$         = "1.3.2612.32460"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
@@ -149,14 +149,14 @@ EnableExplicit
 #WindowBatteryCompare = 2
 #WindowThemedNotice = 3
 #WindowProcessHandling = 4
-#MainWindowBaseWidth = 760
-#MainWindowBaseHeight = 560
-#MainWindowMinScale = 0.585
-#MainWindowMinWidth = 445
-#MainWindowMinHeight = 328
-#UiFontMinSize = 5
-#UiFontBaseSize = 8
-#UiFontMaxSize = 16
+#MainWindowBaseWidth = 1000
+#MainWindowBaseHeight = 796
+#MainWindowMinWidth = 512
+#MainWindowMinHeight = 360
+#UiFontMinSize = 8
+#UiFontBaseSize = 10
+#UiFontMaxSize = 20
+#TabZoomOptions$ = "80|90|100|110|125|150|175|200"
 #TooltipWrapColumn = 72
 #ImageTray = 1
 #TrayIconMain = 1
@@ -176,8 +176,6 @@ EnableExplicit
 #TimerProcessScanFinish = 13
 #TimerHighCpuThrottleFinish = 14
 #TimerProcessScanSpinner = 15
-#TimerScreenAwakeStart = 16
-#TimerScreenAwakeNudge = 17
 #RefreshVisibleMs = 5000
 #RefreshBatteryTestTabMs = 1000
 #RefreshHiddenMs = 30000
@@ -438,7 +436,8 @@ Enumeration 200
   #GadgetPlanFollowBusy
   #GadgetAutoStart
   #GadgetKeepSettings
-  #GadgetKeepScreenAwake
+  #GadgetZoom
+  #GadgetScreenSaverSettings
   #GadgetBlankScreen
   #GadgetThrottleMaintenance
   #GadgetDeepIdleSaver
@@ -568,8 +567,6 @@ Enumeration 200
   #GadgetPlanLabelMaxCpu
   #GadgetPlanLabelFreq
   #GadgetPlanLabelCooling
-  #GadgetPlanHeaderCoolingAc
-  #GadgetPlanHeaderCoolingDc
   #GadgetEnergySaverSectionLabel
   #GadgetEnergySaverModeLabel
   #GadgetEnergySaverThresholdLabel
@@ -635,7 +632,7 @@ Structure AppSettings
   KeepSettingsOnReinstall.i
   ThrottleMaintenance.i
   DeepIdleSaver.i
-  KeepScreenAwake.i
+  TabZoom.i
   ShowToolTips.i
   ThemeMode.i
 
@@ -960,22 +957,12 @@ Structure UiChildLayout
   Gadget.i
   Parent.i
   Page.i
-  X.i
-  Y.i
-  Width.i
-  Height.i
 EndStructure
 
 Structure ThemeFrameLayout
   Gadget.i
   Page.i
-  TitleGadget.i
-  TopLeft.i
-  TopRight.i
-  Left.i
-  Right.i
-  Bottom.i
-  Title.s
+  Divider.i
 EndStructure
 
 Structure PowerPilotDrawItemStruct
@@ -1030,12 +1017,7 @@ Global gThrottleApplyPending.i
 Global gThrottleRequestedEnabled.i
 Global gDeepIdleApplyPending.i
 Global gDeepIdleRequestedEnabled.i
-Global gScreenAwakeApplyPending.i
 Global gBlankScreen.i
-Global gScreenAwakeRequestedEnabled.i
-Global gScreenAwakeActive.i
-Global gScreenAwakeLastDisplayNudge.q
-Global gScreenAwakeDisplayNudgeInterval.q
 Global gLastWindowDisplayPrepareTick.q
 
 ; UI scaling uses the original gadget rectangles captured after construction.
@@ -1047,8 +1029,8 @@ Global gFontTab.i
 Global gTabFontSize.i
 Global gUiFontSize.i
 Global gUiScale.d = 1.0
-Global gUiBaseClientWidth.i
-Global gUiBaseClientHeight.i
+Global gLayoutZoom.i
+Global gFontShell.i
 Global gLayoutWidth.i, gLayoutHeight.i, gLayoutDpiX.i, gLayoutDpiY.i
 Global Dim gPageLaidOut.i(0)
 Global gSizingMainWindow.i
@@ -1319,11 +1301,6 @@ Declare.i BatteryCompareMeasureSeconds()
 Declare.i BatteryCompareTotalMinutes()
 Declare SaveBatteryCompareTimingFromGui()
 Declare SetPowerPilotExecutionState(flags.i)
-Declare ApplyScreenAwakeRuntime(logChange.i = #False)
-Declare SaveScreenAwakeModeFromGui()
-Declare RunQueuedScreenAwakeModeChange()
-Declare ScheduleScreenAwakeNudgeTimer()
-Declare NudgeScreenAwakeDisplayIdle()
 Declare ResetBatteryCompareDisplayIdle()
 Declare AbortBatteryCompareTest(reason$)
 Declare StartLenovoCalibrationReset()
@@ -1634,16 +1611,16 @@ EndProcedure
 ; width so the vertical scrollbar does not force a horizontal scrollbar.
 Procedure.i BatteryLogDefaultColumnWidth(column.i)
   Select column
-    Case 0 : ProcedureReturn 142
-    Case 1 : ProcedureReturn 55
-    Case 2 : ProcedureReturn 145
-    Case 3 : ProcedureReturn 72
-    Case 4 : ProcedureReturn 64
-    Case 5 : ProcedureReturn 64
-    Case 6 : ProcedureReturn 58
+    Case 0 : ProcedureReturn 152
+    Case 1 : ProcedureReturn 80
+    Case 2 : ProcedureReturn 100
+    Case 3 : ProcedureReturn 96
+    Case 4 : ProcedureReturn 80
+    Case 5 : ProcedureReturn 80
+    Case 6 : ProcedureReturn 92
     Case 7 : ProcedureReturn 76
     Case 8 : ProcedureReturn 74
-    Case 9 : ProcedureReturn 78
+    Case 9 : ProcedureReturn 84
   EndSelect
   ProcedureReturn 60
 EndProcedure
@@ -1972,7 +1949,7 @@ Procedure LoadSettings()
   gSettings\KeepSettingsOnReinstall = #False
   gSettings\ThrottleMaintenance = #True
   gSettings\DeepIdleSaver = #True
-  gSettings\KeepScreenAwake = #False
+  gSettings\TabZoom = 100
   gSettings\EnergySaverMode = #EnergySaverFollowWindows
   gSettings\EnergySaverThreshold = #EnergySaverWindowsThreshold
   gSettings\EnergySaverBrightnessEnabled = #True
@@ -2034,7 +2011,7 @@ Procedure LoadSettings()
     gSettings\KeepSettingsOnReinstall = ReadPreferenceInteger("KeepSettingsOnReinstall", gSettings\KeepSettingsOnReinstall)
     gSettings\ThrottleMaintenance = ReadPreferenceInteger("ThrottleMaintenance", gSettings\ThrottleMaintenance)
     gSettings\DeepIdleSaver = ReadPreferenceInteger("DeepIdleSaver", gSettings\DeepIdleSaver)
-    gSettings\KeepScreenAwake = ReadPreferenceInteger("KeepScreenAwake", gSettings\KeepScreenAwake)
+    gSettings\TabZoom = ReadPreferenceInteger("TabZoom", 0)
     gSettings\EnergySaverMode = ReadPreferenceInteger("EnergySaverMode", gSettings\EnergySaverMode)
     gSettings\EnergySaverThreshold = ReadPreferenceInteger("EnergySaverThreshold", gSettings\EnergySaverThreshold)
     gSettings\EnergySaverBrightnessEnabled = ReadPreferenceInteger("EnergySaverBrightnessEnabled", gSettings\EnergySaverBrightnessEnabled)
@@ -2125,7 +2102,18 @@ Procedure LoadSettings()
   gSettings\BatteryLowAction = ClampBatteryAction(gSettings\BatteryLowAction)
   gSettings\BatteryCriticalAction = ClampBatteryAction(gSettings\BatteryCriticalAction)
   gSettings\RestoreNormalPlanOnExit = Bool(gSettings\RestoreNormalPlanOnExit)
-  gSettings\KeepScreenAwake = Bool(gSettings\KeepScreenAwake)
+  ; Upgrade old, unmodified column defaults for the larger Windows type.
+  ; Preserve any widths the user dragged to a different value.
+  If gSettings\TabZoom = 0
+    For i = 0 To #BatteryLogVisibleColumns-1
+      If BatteryLogColumnWidth(i) = Val(StringField("142|55|145|72|64|64|58|76|74|78",i+1,"|"))
+        SetBatteryLogColumnWidthSetting(i, BatteryLogDefaultColumnWidth(i))
+      EndIf
+    Next
+  EndIf
+  If Not FindString("|" + #TabZoomOptions$ + "|", "|" + Str(gSettings\TabZoom) + "|")
+    gSettings\TabZoom = 100
+  EndIf
   gSettings\ThemeMode = ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
   gSettings\BatteryMinPercent = ClampInt(gSettings\BatteryMinPercent, 0, 99)
   gSettings\BatteryMaxPercent = ClampInt(gSettings\BatteryMaxPercent, gSettings\BatteryMinPercent + 1, 100)
@@ -2183,7 +2171,7 @@ Procedure SaveSettings()
     WritePreferenceInteger("KeepSettingsOnReinstall", Bool(gSettings\KeepSettingsOnReinstall))
     WritePreferenceInteger("ThrottleMaintenance", Bool(gSettings\ThrottleMaintenance))
     WritePreferenceInteger("DeepIdleSaver", Bool(gSettings\DeepIdleSaver))
-    WritePreferenceInteger("KeepScreenAwake", Bool(gSettings\KeepScreenAwake))
+    WritePreferenceInteger("TabZoom", gSettings\TabZoom)
     WritePreferenceInteger("EnergySaverMode", ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled))
     WritePreferenceInteger("EnergySaverThreshold", ClampInt(gSettings\EnergySaverThreshold, 0, 100))
     WritePreferenceInteger("EnergySaverBrightnessEnabled", Bool(gSettings\EnergySaverBrightnessEnabled))
@@ -7034,8 +7022,6 @@ Procedure UpdateDependentSettingControls()
   SetDependentGadgetDisabled(#GadgetPlanAcFreq, planSettingsDisabled)
   SetDependentGadgetDisabled(#GadgetPlanDcFreq, planSettingsDisabled)
   SetDependentGadgetDisabled(#GadgetPlanLabelCooling, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanHeaderCoolingAc, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanHeaderCoolingDc, planSettingsDisabled)
   SetDependentGadgetDisabled(#GadgetPlanAcCooling, planSettingsDisabled)
   SetDependentGadgetDisabled(#GadgetPlanDcCooling, planSettingsDisabled)
   SetDependentGadgetDisabled(#GadgetPlanSave, planSettingsDisabled)
@@ -7183,10 +7169,7 @@ Procedure LayoutProcessHandlingSpinner()
   If IsGadget(#GadgetProcessHandlingSpinner) = #False Or IsGadget(#GadgetProcessHandlingList) = #False
     ProcedureReturn
   EndIf
-  spinnerDiameter = UiScaleInt(28)
-  If spinnerDiameter < 20
-    spinnerDiameter = 20
-  EndIf
+  spinnerDiameter = 28
   spinnerX = GadgetX(#GadgetProcessHandlingList) + ((GadgetWidth(#GadgetProcessHandlingList) - spinnerDiameter) / 2)
   spinnerY = GadgetY(#GadgetProcessHandlingList) + ((GadgetHeight(#GadgetProcessHandlingList) - spinnerDiameter) / 2)
   ResizeGadget(#GadgetProcessHandlingSpinner, spinnerX, spinnerY, spinnerDiameter, spinnerDiameter)
@@ -7344,6 +7327,7 @@ Procedure ApplySettingsToGui()
   If IsGadget(#GadgetUsePowerPilotPlans) : SetGadgetState(#GadgetUsePowerPilotPlans, Bool(gSettings\UsePowerPilotPlans)) : EndIf
   SetGadgetState(#GadgetKeepSettings, Bool(gSettings\KeepSettingsOnReinstall))
   RefreshBlankScreenControls()
+  SelectTabZoom()
   SetGadgetState(#GadgetThrottleMaintenance, Bool(gSettings\ThrottleMaintenance))
   SetGadgetState(#GadgetDeepIdleSaver, Bool(gSettings\DeepIdleSaver))
   If IsGadget(#GadgetEnergySaverMode) : SetGadgetState(#GadgetEnergySaverMode, ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)) : EndIf
@@ -7649,6 +7633,7 @@ Procedure.i CaptureBatteryLogColumnWidths(saveIfChanged.i = #False)
   EndIf
   For column = 0 To #BatteryLogVisibleColumns - 1
     width = GetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, column)
+    If width > 0 : width = Round(width / gUiScale, #PB_Round_Nearest) : EndIf
     If width > 0 And width <> BatteryLogColumnWidth(column)
       SetBatteryLogColumnWidthSetting(column, width)
       changed = #True
@@ -7666,16 +7651,16 @@ Procedure ApplyBatteryLogColumnWidths()
   If IsGadget(#GadgetBatteryLogPreview) = #False
     ProcedureReturn
   EndIf
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, BatteryLogColumnWidth(0), 0)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, BatteryLogColumnWidth(1), 1)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowAverage) * BatteryLogColumnWidth(2), 2)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowInstant) * BatteryLogColumnWidth(3), 3)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowWindows) * BatteryLogColumnWidth(4), 4)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowInstant) * BatteryLogColumnWidth(5), 5)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowConnected) * BatteryLogColumnWidth(6), 6)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowPower) * BatteryLogColumnWidth(7), 7)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowScreen) * BatteryLogColumnWidth(8), 8)
-  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowBrightness) * BatteryLogColumnWidth(9), 9)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, UiScaleInt(BatteryLogColumnWidth(0)), 0)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, UiScaleInt(BatteryLogColumnWidth(1)), 1)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowAverage) * UiScaleInt(BatteryLogColumnWidth(2)), 2)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowInstant) * UiScaleInt(BatteryLogColumnWidth(3)), 3)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowWindows) * UiScaleInt(BatteryLogColumnWidth(4)), 4)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowInstant) * UiScaleInt(BatteryLogColumnWidth(5)), 5)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowConnected) * UiScaleInt(BatteryLogColumnWidth(6)), 6)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowPower) * UiScaleInt(BatteryLogColumnWidth(7)), 7)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowScreen) * UiScaleInt(BatteryLogColumnWidth(8)), 8)
+  SetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, Bool(gSettings\BatteryLogShowBrightness) * UiScaleInt(BatteryLogColumnWidth(9)), 9)
 EndProcedure
 
 ; Clear retained history and live estimate state, then immediately sample again
@@ -8068,40 +8053,6 @@ Procedure RunQueuedDeepIdleModeChange()
   EndIf
 EndProcedure
 
-Procedure SaveScreenAwakeModeFromGui()
-  If IsGadget(#GadgetKeepScreenAwake) = #False
-    ProcedureReturn
-  EndIf
-  gScreenAwakeRequestedEnabled = Bool(GetGadgetState(#GadgetKeepScreenAwake))
-  gScreenAwakeApplyPending = #True
-  If IsWindow(#WindowMain)
-    RemoveWindowTimer(#WindowMain, #TimerScreenAwakeStart)
-    AddWindowTimer(#WindowMain, #TimerScreenAwakeStart, #ToolTipsStartDelayMs)
-  Else
-    RunQueuedScreenAwakeModeChange()
-  EndIf
-EndProcedure
-
-Procedure RunQueuedScreenAwakeModeChange()
-  Protected requestedEnabled.i = Bool(gScreenAwakeRequestedEnabled)
-  If gScreenAwakeApplyPending = #False
-    ProcedureReturn
-  EndIf
-  gScreenAwakeApplyPending = #False
-  If IsWindow(#WindowMain)
-    RemoveWindowTimer(#WindowMain, #TimerScreenAwakeStart)
-  EndIf
-  If IsGadget(#GadgetKeepScreenAwake)
-    requestedEnabled = Bool(GetGadgetState(#GadgetKeepScreenAwake))
-    gScreenAwakeRequestedEnabled = requestedEnabled
-  EndIf
-  If requestedEnabled = Bool(gSettings\KeepScreenAwake)
-    ProcedureReturn
-  EndIf
-  gSettings\KeepScreenAwake = requestedEnabled
-  SaveSettings()
-  ApplyScreenAwakeRuntime(#True)
-EndProcedure
 
 Procedure SaveToolTipsModeFromGui()
   If IsGadget(#GadgetShowToolTips) = #False
@@ -8312,7 +8263,7 @@ Procedure ApplyToolTips()
   If enabled
     SetTip(#GadgetPanel, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
     SetTip(#GadgetDarkTabBar, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
-    SetTip(gIntroOverview, "Use Windows power mode. With Use PowerPilot plans on, it activates Maximum, Balanced, or Battery.")
+    SetTip(gIntroOverview, "Choose any screen saver in Windows. This setting changes display-off timers only on PowerPilot plans.")
     SetTip(gFrameProcessor, "Concise CPU, graphics, and display summary.")
     SetTip(#GadgetCpuInfo, "Local CPU identity, core count, and memory.")
     SetTip(#GadgetOverviewDisplay, "Current screen state, laptop brightness when known, and Energy Saver brightness policy.")
@@ -8325,12 +8276,13 @@ Procedure ApplyToolTips()
     SetTip(gFrameOverviewBattery, "Battery runtime, draw, and capacity summary.")
     SetTip(#GadgetOverviewRuntime, "Compact live battery estimate summary from Windows and PowerPilot.")
     SetTip(#GadgetGpuInfo, "Detected GPU names. Generic iGPU names may be refined from local CPU data.")
-    SetTip(gFrameStartup, "PowerPilot cadence, Energy Saver policy, app use, and startup settings.")
+    SetTip(gFrameStartup, "Choose the theme, tab zoom, startup options and screen saver behavior.")
     SetTip(#GadgetOverviewPowerPilot, "Read/log cadence, estimated app use, and Energy Saver policy.")
     SetTip(#GadgetAutoStart, "Start PowerPilot with Windows in the tray.")
     SetTip(#GadgetKeepSettings, "Keep PowerPilot settings and edited plans during reinstall or update.")
-    SetTip(#GadgetKeepScreenAwake, "Keep the display awake while checked. PowerPilot asks Windows to prevent dim/off and nudges only near the current display timeout.")
-    SetTip(#GadgetBlankScreen, "Use Windows Blank at your screen saver delay (15 minutes if unset). Keep PowerPilot displays powered, even when locked. Sleep still applies. Uncheck to restore.")
+    SetTip(#GadgetZoom, "Change the size of text and controls on all tabs. Resizing the window only changes the layout.")
+    SetTip(#GadgetBlankScreen, "Keep the display powered on PowerPilot plans, including while locked. Windows controls which screen saver runs and when. Sleep still applies.")
+    SetTip(#GadgetScreenSaverSettings, "Choose a screen saver, wait time and sign-in options in Windows.")
     SetTip(#GadgetThemeMode, "Use the Windows app theme, or force PowerPilot light or dark.")
     SetTip(#GadgetThrottleMaintenance, "Ask Windows to slow safe background maintenance. On PowerPilot Battery with Energy Saver on, also auto-throttle background processes using more than 1% CPU.")
     SetTip(#GadgetDeepIdleSaver, "In tray mode, reduce hidden refresh work and tune the Battery plan for deeper idle.")
@@ -8491,7 +8443,8 @@ Procedure ApplyToolTips()
     SetTip(#GadgetOverviewPowerPilot, "")
     SetTip(#GadgetAutoStart, "")
     SetTip(#GadgetKeepSettings, "")
-    SetTip(#GadgetKeepScreenAwake, "")
+    SetTip(#GadgetZoom, "")
+    SetTip(#GadgetScreenSaverSettings, "")
     SetTip(#GadgetBlankScreen, "")
     SetTip(#GadgetThrottleMaintenance, "")
     SetTip(#GadgetDeepIdleSaver, "")
@@ -8758,9 +8711,6 @@ Procedure MonitorAutomaticPlans()
   ; (or rebuild it) before the measurement can detect an outside change.
   If Not BatteryCompareDisplayHoldActive() And ApplyWindowsPowerFollow(#False)
     RefreshPlanList(#True)
-    If gSettings\KeepScreenAwake
-      ApplyScreenAwakeRuntime(#False)
-    EndIf
   EndIf
   ApplyMaintenanceThrottling(throttleEnabled)
   StartHighCpuBatterySaverThrottleScan(#False)
@@ -9071,7 +9021,6 @@ Procedure ShutdownApp()
   CaptureBatteryLogColumnWidths(#False)
   StopBatteryCpuLoad(#False)
   StopProcessEcoWorker()
-  gScreenAwakeActive = #False
   SetPowerPilotExecutionState(#ES_CONTINUOUS)
   SaveSettingsAndRestoreExitPlan()
   WriteBatteryAppEvent("PowerPilot exit")
@@ -9093,7 +9042,6 @@ Procedure ShutdownForUpdate()
   CaptureBatteryLogColumnWidths(#False)
   StopBatteryCpuLoad(#False)
   StopProcessEcoWorker()
-  gScreenAwakeActive = #False
   SetPowerPilotExecutionState(#ES_CONTINUOUS)
   SaveSettingsAndRestoreExitPlan()
   WriteBatteryAppEvent("PowerPilot update close")
@@ -9168,22 +9116,23 @@ Procedure HandleAction(gadget.i)
     Case #GadgetKeepSettings
       SaveKeepSettingsModeFromGui()
 
-    Case #GadgetKeepScreenAwake
-      SaveScreenAwakeModeFromGui()
+    Case #GadgetZoom
+      ChangeTabZoom()
+
+    Case #GadgetScreenSaverSettings
+      OpenScreenSaverSettings()
 
     Case #GadgetBlankScreen
-      RunQueuedScreenAwakeModeChange()
       If SetBlankScreen(Bool(GetGadgetState(#GadgetBlankScreen)))
         If gBlankScreen
-          LogAction("Blank screen enabled. Display power stays on until sleep.")
+          LogAction("Screen saver mode enabled. PowerPilot display timers are set to Never.")
         Else
-          LogAction("Previous screen saver and display timers restored.")
+          LogAction("Screen saver mode disabled. Previous display timers restored.")
         EndIf
       Else
-        MessageRequester(#AppName$, "Windows could not apply all screen settings. Check your screen saver and power plans. If still checked, uncheck to retry restoration.", #PB_MessageRequester_Warning)
+        MessageRequester(#AppName$, "Windows could not apply all display timers. Check your power plans. If still checked, uncheck to retry restoration.", #PB_MessageRequester_Warning)
       EndIf
       RefreshBlankScreenControls()
-      ApplyScreenAwakeRuntime()
 
     Case #GadgetThrottleMaintenance
       SaveThrottleModeFromGui()
@@ -9472,468 +9421,48 @@ Procedure RunPeriodicRefresh()
   RefreshDisplay()
 EndProcedure
 
-; Build all tabs in one place. The base size is dense on purpose; maximize
-; scales the same tab layout for easier graph reading.
+; PureBasic's DPI-aware window and gadgets use logical pixels throughout.
 Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   Protected flags.i = #PB_Window_SystemMenu | #PB_Window_MinimizeGadget | #PB_Window_MaximizeGadget | #PB_Window_SizeGadget | #PB_Window_ScreenCentered | #PB_Window_Invisible
-  Protected activeLabel.i
-  Protected modeLabel.i
-  Protected lastActionLabel.i
-  Protected displayHeader.i
-  Protected acHeader.i
-  Protected dcHeader.i
-  Protected acCoolingHeader.i
-  Protected dcCoolingHeader.i
-  Protected batteryLabel.i
-  Protected batterySettingsLabel.i
-  Protected powerUseText$
-  Protected idleText$
-  Protected sectionHeader.i
-  Protected aboutPurpose$
-  Protected aboutOperation$
-  Protected aboutData$
-  Protected aboutVersion$
-  Protected aboutBoundaries$
-  Protected aboutTitle.i
-  Protected aboutSubtitle.i
+  Protected work.RECT, initialW.i = #MainWindowBaseWidth, initialH.i = #MainWindowBaseHeight
+  Protected tab.i
+  If SystemParametersInfo_(#SPI_GETWORKAREA, 0, @work, 0)
+    initialW = ClampInt(DesktopUnscaledX(work\right - work\left) - 64, 320, #MainWindowBaseWidth)
+    initialH = ClampInt(DesktopUnscaledY(work\bottom - work\top) - 88, 260, #MainWindowBaseHeight)
+  EndIf
   ClearList(gUiBoldHwnds())
-  gUiScale = 1.0
-  OpenWindow(#WindowMain, 0, 0, #MainWindowBaseWidth, #MainWindowBaseHeight, #AppFullName$, flags)
-  WindowBounds(#WindowMain, #MainWindowMinWidth, #MainWindowMinHeight, #PB_Ignore, #PB_Ignore)
+  gUiScale = gSettings\TabZoom / 100.0
+  OpenWindow(#WindowMain, 0, 0, initialW, initialH, #AppFullName$, flags)
+  WindowBounds(#WindowMain, ClampInt(initialW, 320, #MainWindowMinWidth), ClampInt(initialH, 260, #MainWindowMinHeight), #PB_Ignore, #PB_Ignore)
   AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Return, #MenuCommitBatteryLoadTarget)
   SetWindowCallback(@MainWindowCallback(), #WindowMain)
   RegisterDisplayPowerNotification(WindowID(#WindowMain))
-  EnsureUiFonts()
+  gFontShell = LoadFont(#PB_Any, "Segoe UI", #UiFontBaseSize)
+  EnsureUiFonts(Round(#UiFontBaseSize * gUiScale, #PB_Round_Nearest))
   CreateTrayMenu()
   SetupTray()
 
-  PanelGadget(#GadgetPanel, 12, 12, 736, 486)
+  PanelGadget(#GadgetPanel, 16, 12, initialW - 32, initialH - 76)
+  ; Native wrapping keeps all nine tabs reachable without clipped captions.
+  SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, GetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE) | #TCS_MULTILINE)
+  If gFontShell : SetGadgetFont(#GadgetPanel, FontID(gFontShell)) : EndIf
   ApplyPanelTabSpacing()
-
-  ; Overview tab: compact dashboard for the current plan, battery, hardware,
-  ; PowerPilot cadence, and the latest full action message. Short action
-  ; messages also go to the PowerPilot Log.
-  AddGadgetItem(#GadgetPanel, -1, "Overview")
-  BeginThemeTab()
-  gIntroOverview = TextGadget(#PB_Any, 18, 14, 700, 22, "PowerPilot observes Windows power mode, keeps battery policy aligned, and logs what changes.")
-  UseBoldFont(gIntroOverview)
-  gFrameState = ThemedFrameGadget(18, 42, 700, 112, "Live State")
-  activeLabel = TextGadget(#PB_Any, 34, 66, 92, 20, "Active plan:")
-  TextGadget(#GadgetActivePlan, 132, 66, 210, 20, "")
-  modeLabel = TextGadget(#PB_Any, 370, 66, 108, 20, "Windows mode:")
-  TextGadget(#GadgetPowerSource, 486, 66, 216, 20, "")
-  TextGadget(#PB_Any, 34, 94, 92, 20, "Battery:")
-  TextGadget(#GadgetOverviewBatteryState, 132, 94, 210, 20, "Waiting...")
-  TextGadget(#PB_Any, 370, 94, 108, 20, "Energy Saver:")
-  TextGadget(#GadgetOverviewSaverState, 486, 94, 216, 20, "Waiting...")
-  lastActionLabel = TextGadget(#PB_Any, 34, 122, 92, 20, "Latest action:")
-  TextGadget(#GadgetLastAction, 132, 122, 570, 20, "")
-  UseBoldFont(activeLabel)
-  UseBoldFont(#GadgetActivePlan)
-  UseBoldFont(modeLabel)
-  UseBoldFont(#GadgetPowerSource)
-  UseBoldFont(#GadgetOverviewBatteryState)
-  UseBoldFont(#GadgetOverviewSaverState)
-  UseBoldFont(lastActionLabel)
-  gFrameProcessor = ThemedFrameGadget(18, 166, 700, 120, "Hardware")
-  TextGadget(#GadgetCpuInfo, 34, 188, 430, 54, "Reading CPU...")
-  TextGadget(#GadgetGpuInfo, 34, 246, 430, 34, "Reading GPU...")
-  displayHeader = TextGadget(#PB_Any, 492, 188, 210, 20, "Display")
-  TextGadget(#GadgetOverviewDisplay, 492, 214, 210, 58, "Waiting for display data.")
-  UseBoldFont(displayHeader)
-  gFrameOverviewBattery = ThemedFrameGadget(18, 298, 342, 154, "Battery Runtime")
-  TextGadget(#GadgetOverviewRuntime, 34, 322, 310, 112, "Waiting for battery data.")
-  gFrameStartup = ThemedFrameGadget(376, 298, 342, 154, "PowerPilot")
-  TextGadget(#GadgetOverviewPowerPilot, 394, 322, 308, 42, "Waiting for app data.")
-  CheckBoxGadget(#GadgetAutoStart, 394, 372, 150, 20, "Start with Windows")
-  CheckBoxGadget(#GadgetKeepSettings, 552, 372, 140, 20, "Keep settings")
-  CheckBoxGadget(#GadgetShowToolTips, 394, 400, 130, 20, "Show tips")
-  CheckBoxGadget(#GadgetKeepScreenAwake, 552, 400, 144, 20, "Keep screen on")
-  TextGadget(#PB_Any, 394, 430, 48, 20, "Theme:")
-  ComboBoxGadget(#GadgetThemeMode, 446, 426, 96, 24)
-  CheckBoxGadget(#GadgetBlankScreen, 552, 428, 156, 20, "Blank && stay on")
-
-  ; Plans tab: fixed three-plan editor. Manual plan activation is intentionally
-  ; not exposed; Windows power mode decides which plan is active.
+  For tab = 0 To 8
+    AddGadgetItem(#GadgetPanel, -1, PanelTabTitle(tab))
+    BeginThemeTab()
+    LayoutTabContent(tab, initialW - 104, initialH - 164, #True)
+    CloseGadgetList()
+  Next
   CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "Plans")
-  BeginThemeTab()
-  gIntroPlans = TextGadget(#PB_Any, 18, 14, 500, 22, "Choose PowerPilot plans or standard Windows plans.")
-  UseBoldFont(gIntroPlans)
-  CheckBoxGadget(#GadgetUsePowerPilotPlans, 540, 14, 178, 22, "Use PowerPilot plans")
-  CanvasGadget(#GadgetPlanFollowBusy, 540, 14, 22, 22)
-  HideGadget(#GadgetPlanFollowBusy, #True)
-  gFrameManagedPlans = ThemedFrameGadget(18, 40, 700, 134, "PowerPilot Plans")
-  TextGadget(#GadgetPlanListHeaderPlan, 38, 62, 172, 18, "Plan")
-  TextGadget(#GadgetPlanListHeaderInstalled, 210, 62, 78, 18, "Installed")
-  TextGadget(#GadgetPlanListHeaderPurpose, 288, 62, 414, 18, "Purpose")
-  UseBoldFont(#GadgetPlanListHeaderPlan)
-  UseBoldFont(#GadgetPlanListHeaderInstalled)
-  UseBoldFont(#GadgetPlanListHeaderPurpose)
-  ListIconGadget(#GadgetPlanList, 34, 82, 668, 78, "Plan", 176, #PB_ListIcon_FullRowSelect | #PB_ListIcon_AlwaysShowSelection)
-  AddGadgetColumn(#GadgetPlanList, 1, "Installed", 70)
-  AddGadgetColumn(#GadgetPlanList, 2, "Purpose", 395)
-  HidePlanListNativeHeader()
-
-  gFramePlanSettings = ThemedFrameGadget(18, 190, 700, 216, "Plan Tuning")
-  TextGadget(#GadgetPlanLabelNote, 34, 212, 64, 20, "Note:")
-  StringGadget(#GadgetPlanSummary, 104, 208, 598, 22, "")
-  TextGadget(#GadgetPlanHeaderAc, 154, 238, 110, 20, "Plugged in")
-  TextGadget(#GadgetPlanHeaderDc, 318, 238, 110, 20, "Battery")
-  UseBoldFont(#GadgetPlanHeaderAc)
-  UseBoldFont(#GadgetPlanHeaderDc)
-  TextGadget(#GadgetPlanLabelEnergy, 34, 262, 86, 20, "Energy:")
-  SpinGadget(#GadgetPlanAcEpp, 154, 258, 72, 22, 0, 100, #PB_Spin_Numeric)
-  SpinGadget(#GadgetPlanDcEpp, 318, 258, 72, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetPlanLabelBoost, 34, 286, 86, 20, "CPU boost:")
-  ComboBoxGadget(#GadgetPlanAcBoost, 154, 282, 132, 22)
-  ComboBoxGadget(#GadgetPlanDcBoost, 318, 282, 132, 22)
-  TextGadget(#GadgetPlanLabelMaxCpu, 34, 310, 86, 20, "Max CPU:")
-  SpinGadget(#GadgetPlanAcState, 154, 306, 72, 22, 1, 100, #PB_Spin_Numeric)
-  SpinGadget(#GadgetPlanDcState, 318, 306, 72, 22, 1, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetPlanLabelFreq, 34, 334, 86, 20, "CPU MHz cap:")
-  SpinGadget(#GadgetPlanAcFreq, 154, 330, 72, 22, 0, 6000, #PB_Spin_Numeric)
-  SpinGadget(#GadgetPlanDcFreq, 318, 330, 72, 22, 0, 6000, #PB_Spin_Numeric)
-  TextGadget(#GadgetPlanLabelCooling, 458, 262, 64, 20, "Cooling:")
-  TextGadget(#GadgetPlanHeaderCoolingAc, 528, 238, 80, 20, "Plugged in")
-  TextGadget(#GadgetPlanHeaderCoolingDc, 618, 238, 80, 20, "Battery")
-  UseBoldFont(#GadgetPlanHeaderCoolingAc)
-  UseBoldFont(#GadgetPlanHeaderCoolingDc)
-  ComboBoxGadget(#GadgetPlanAcCooling, 528, 258, 80, 22)
-  ComboBoxGadget(#GadgetPlanDcCooling, 618, 258, 80, 22)
-  ButtonGadget(#GadgetPlanSave, 528, 358, 80, 26, "Save plan")
-  ButtonGadget(#GadgetPlanReset, 618, 358, 80, 26, "Defaults")
-
-  ; Battery Saver tab: Windows battery/energy-saver policy plus PowerPilot's
-  ; runtime saver behavior. Values are written to PowerPilot-owned plans.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "Battery Saver")
-  BeginThemeTab()
-  gFrameEnergySaver = ThemedFrameGadget(18, 18, 340, 142, "Energy Saver")
-  TextGadget(#GadgetEnergySaverSectionLabel, 34, 42, 308, 20, "Windows policy")
-  UseBoldFont(#GadgetEnergySaverSectionLabel)
-  TextGadget(#GadgetEnergySaverModeLabel, 34, 70, 108, 20, "Mode:")
-  ComboBoxGadget(#GadgetEnergySaverMode, 154, 66, 174, 22)
-  TextGadget(#GadgetEnergySaverThresholdLabel, 34, 102, 108, 20, "Turn on at:")
-  SpinGadget(#GadgetEnergySaverThreshold, 154, 98, 70, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetEnergySaverThresholdPercent, 230, 102, 24, 20, "%")
-  CheckBoxGadget(#GadgetEnergySaverBrightnessEnabled, 34, 134, 108, 20, "Brightness:")
-  SpinGadget(#GadgetEnergySaverBrightness, 154, 130, 70, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetEnergySaverBrightnessPercent, 230, 134, 24, 20, "%")
-
-  ThemedFrameGadget(378, 18, 340, 142, "Runtime Saver")
-  sectionHeader = TextGadget(#PB_Any, 394, 42, 308, 20, "While running")
-  UseBoldFont(sectionHeader)
-  CheckBoxGadget(#GadgetThrottleMaintenance, 394, 70, 150, 20, "Throttle background")
-  CheckBoxGadget(#GadgetDeepIdleSaver, 552, 70, 140, 20, "Deep idle saver")
-  CheckBoxGadget(#GadgetRestoreNormalPlanOnExit, 394, 102, 260, 20, "Restore normal plan on exit")
-
-  gFrameLowBatteryGuard = ThemedFrameGadget(18, 180, 700, 158, "Low Battery Guard")
-  TextGadget(#GadgetBatteryGuardSectionLabel, 34, 204, 420, 20, "Windows thresholds")
-  UseBoldFont(#GadgetBatteryGuardSectionLabel)
-  CheckBoxGadget(#GadgetBatteryFollowWindowsLevels, 494, 204, 190, 20, "Follow Windows levels")
-  TextGadget(#GadgetBatteryLowWarningLabel, 34, 236, 92, 20, "Low warning:")
-  SpinGadget(#GadgetBatteryLowWarningPercent, 132, 232, 64, 22, 1, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryLowWarningPercentLabel, 202, 236, 24, 20, "%")
-  TextGadget(#GadgetBatteryCriticalLabel, 264, 236, 86, 20, "Critical:")
-  SpinGadget(#GadgetBatteryCriticalPercent, 352, 232, 64, 22, 1, 99, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryCriticalPercentLabel, 422, 236, 24, 20, "%")
-  TextGadget(#GadgetBatteryReserveLabel, 494, 236, 70, 20, "Reserve:")
-  SpinGadget(#GadgetBatteryReservePercent, 574, 232, 64, 22, 0, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryReservePercentLabel, 644, 236, 24, 20, "%")
-  TextGadget(#GadgetBatteryLowActionLabel, 34, 270, 190, 20, "Low action:")
-  ComboBoxGadget(#GadgetBatteryLowAction, 34, 292, 190, 22)
-  TextGadget(#GadgetBatteryCriticalActionLabel, 264, 270, 190, 20, "Critical action:")
-  ComboBoxGadget(#GadgetBatteryCriticalAction, 264, 292, 190, 22)
-  TextGadget(#GadgetBatteryReserveActionNote, 494, 292, 190, 22, "Warning only")
-  TextGadget(#GadgetBatteryReserveHelper, 34, 314, 668, 20, "Reserve has no separate action; Low and Critical handle Windows actions.")
-
-  ThemedFrameGadget(18, 356, 700, 92, "Summary")
-  TextGadget(#GadgetBatterySaverSummary, 34, 380, 668, 54, "Battery Saver summary appears here.")
-
-  ; PowerPilot Log tab with paged history and multi-row copy.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "PowerPilot Log")
-  BeginThemeTab()
-  gFrameBatterySettings = ThemedFrameGadget(18, 18, 700, 130, "Sampling and Estimates")
-  CheckBoxGadget(#GadgetBatteryLogEnabled, 34, 44, 128, 20, "Log samples")
-  TextGadget(#GadgetBatteryLogEveryLabel, 272, 46, 116, 20, "Log every:", #PB_Text_Right)
-  SpinGadget(#GadgetBatteryLogMinutes, 394, 42, 70, 22, 1, 1440, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryLogEveryUnit, 470, 46, 48, 20, "min")
-  TextGadget(#PB_Any, 492, 46, 122, 20, "Read every:", #PB_Text_Right)
-  SpinGadget(#GadgetBatteryRefreshSeconds, 620, 42, 70, 22, 5, 3600, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 694, 46, 24, 20, "sec")
-
-  TextGadget(#PB_Any, 34, 80, 112, 20, "Empty at:", #PB_Text_Right)
-  SpinGadget(#GadgetBatteryMinPercent, 154, 76, 70, 22, 0, 99, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 230, 80, 24, 20, "%")
-  TextGadget(#PB_Any, 272, 80, 116, 20, "Full at:", #PB_Text_Right)
-  SpinGadget(#GadgetBatteryMaxPercent, 394, 76, 70, 22, 2, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 470, 80, 24, 20, "%")
-  CheckBoxGadget(#GadgetBatteryLimiterEnabled, 492, 78, 122, 20, "Use charge limit")
-  SpinGadget(#GadgetBatteryLimiterMaxPercent, 620, 76, 70, 22, 2, 100, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryLimiterPercentLabel, 694, 80, 24, 20, "%")
-
-  TextGadget(#PB_Any, 34, 116, 112, 20, "Average window:", #PB_Text_Right)
-  SpinGadget(#GadgetBatterySmoothingMinutes, 154, 112, 70, 22, 5, 240, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 230, 116, 42, 20, "min")
-  TextGadget(#PB_Any, 272, 116, 116, 20, "Startup drain:", #PB_Text_Right)
-  SpinGadget(#GadgetBatteryStartupDrain, 394, 112, 70, 22, 1, 100, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 470, 116, 48, 20, "%/h")
-  ButtonGadget(#GadgetBatteryStatsReset, 584, 110, 104, 26, "Reset log")
-
-  ThemedFrameGadget(18, 160, 700, 292, "Retained Log")
-  ListIconGadget(#GadgetBatteryLogPreview, 34, 184, 668, 226, "Timestamp", BatteryLogColumnWidth(0), #PB_ListIcon_FullRowSelect | #PB_ListIcon_MultiSelect | #LVS_OWNERDATA)
-  AddGadgetColumn(#GadgetBatteryLogPreview, 1, "Battery %", BatteryLogColumnWidth(1))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 2, "Avg time", BatteryLogColumnWidth(2))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 3, "Instant time", BatteryLogColumnWidth(3))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 4, "Win time", BatteryLogColumnWidth(4))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 5, "Now rate", BatteryLogColumnWidth(5))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 6, "Plugged in", BatteryLogColumnWidth(6))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 7, "Batt W", BatteryLogColumnWidth(7))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 8, "Screen", BatteryLogColumnWidth(8))
-  AddGadgetColumn(#GadgetBatteryLogPreview, 9, "Laptop %", BatteryLogColumnWidth(9))
-  ButtonGadget(#GadgetLogOldest, 34, 420, 66, 24, "Oldest")
-  ButtonGadget(#GadgetLogOlder, 106, 420, 66, 24, "Older")
-  ButtonGadget(#GadgetLogNewer, 178, 420, 66, 24, "Newer")
-  ButtonGadget(#GadgetLogLatest, 250, 420, 66, 24, "Latest")
-  TextGadget(#GadgetLogRange, 324, 424, 186, 20, "No rows")
-  ButtonGadget(#GadgetBatteryLogCopyRow, 514, 420, 86, 24, "Copy rows")
-  ButtonGadget(#GadgetBatteryLogCopyAll, 608, 420, 94, 24, "Copy CSV")
-
-  ; Battery Graph tab: live telemetry and the large gliding percent graph.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "Battery Graph")
-  BeginThemeTab()
-  gFrameBatteryStatus = ThemedFrameGadget(18, 18, 328, 180, "Live Status")
-  batteryLabel = TextGadget(#PB_Any, 34, 40, 140, 17, "Battery:")
-  TextGadget(#GadgetBatteryPercent, 178, 40, 138, 17, "Reading...")
-  TextGadget(#PB_Any, 34, 59, 140, 17, "State:")
-  TextGadget(#GadgetBatteryConnection, 178, 59, 154, 17, "")
-  TextGadget(#GadgetBatteryCharging, 0, 0, 1, 1, "")
-  HideGadget(#GadgetBatteryCharging, #True)
-  TextGadget(#PB_Any, 34, 78, 140, 17, "Remaining:")
-  TextGadget(#GadgetBatteryCapacity, 178, 78, 154, 17, "")
-  TextGadget(#PB_Any, 34, 97, 140, 17, "Battery draw:")
-  TextGadget(#GadgetBatteryRates, 178, 97, 154, 17, "")
-  TextGadget(#PB_Any, 34, 116, 140, 17, "Voltage:")
-  TextGadget(#GadgetBatteryVoltage, 178, 116, 154, 17, "")
-  TextGadget(#PB_Any, 34, 143, 140, 17, "App use:")
-  TextGadget(#GadgetPowerPilotDraw, 178, 143, 154, 17, "Sampling 60s")
-  TextGadget(#PB_Any, 34, 162, 66, 17, "Avg use:")
-  SpinGadget(#GadgetPowerPilotAverageMinutes, 104, 160, 42, 22, #PowerPilotUseAverageMinMinutes, #PowerPilotUseAverageMaxMinutes, #PB_Spin_Numeric)
-  TextGadget(#PB_Any, 150, 162, 24, 17, "min")
-  TextGadget(#GadgetPowerPilotDrawAverage, 178, 162, 154, 17, "Sampling")
-  UseBoldFont(batteryLabel)
-  UseBoldFont(#GadgetBatteryPercent)
-
-  gFrameBatteryEstimate = ThemedFrameGadget(368, 18, 350, 180, "Time Estimates")
-  TextGadget(#PB_Any, 384, 40, 112, 17, "Average:")
-  TextGadget(#GadgetBatteryEstimate, 502, 40, 186, 17, "")
-  TextGadget(#PB_Any, 384, 59, 112, 17, "Now:")
-  TextGadget(#GadgetBatteryInstantEstimate, 502, 59, 186, 17, "")
-  TextGadget(#PB_Any, 384, 78, 112, 17, "Windows:")
-  TextGadget(#GadgetBatteryRuntime, 502, 78, 186, 17, "")
-  TextGadget(#PB_Any, 384, 97, 112, 17, "Full run:")
-  TextGadget(#GadgetBatteryFullEstimate, 502, 97, 186, 17, "")
-  TextGadget(#PB_Any, 384, 116, 112, 17, "Wear:")
-  TextGadget(#GadgetBatteryWear, 502, 116, 186, 17, "")
-  TextGadget(#PB_Any, 384, 135, 112, 17, "As-new run:")
-  TextGadget(#GadgetBatteryNominalEstimate, 502, 135, 186, 17, "")
-  TextGadget(#PB_Any, 384, 154, 112, 17, "Capacity:")
-  TextGadget(#GadgetBatteryMaxCapacity, 502, 154, 186, 17, "")
-  TextGadget(#PB_Any, 384, 173, 112, 17, "Cycle count:")
-  TextGadget(#GadgetBatteryCycle, 502, 173, 186, 17, "")
-
-  gFrameBatteryGraph = ThemedFrameGadget(18, 204, 700, 250, BatteryGraphWindowTitle())
-  CheckBoxGadget(#GadgetBatteryGraphShowMarkers, 34, 428, 150, 20, "Markers")
-  TextGadget(#PB_Any, 478, 428, 112, 20, "History:", #PB_Text_Right)
-  ComboBoxGadget(#GadgetBatteryGraphHours, 598, 426, 88, 24)
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "1 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "3 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "6 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "12 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "18 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "24 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "36 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "48 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "60 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "72 h")
-  AddGadgetItem(#GadgetBatteryGraphHours, -1, "Max")
-  CanvasGadget(#GadgetBatteryGraph, 34, 226, 668, 196)
-
-  ; Battery Stats tab: derived summaries and display/export controls.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "Battery Stats")
-  BeginThemeTab()
-  ThemedFrameGadget(18, 18, 340, 92, "Latest Event")
-  TextGadget(#GadgetBatterySessionSummary, 34, 42, 308, 54, "No sleep, wake, shutdown, or startup event yet.")
-  ThemedFrameGadget(378, 18, 340, 92, "Sleep/Off Loss")
-  TextGadget(#GadgetBatteryOffLossSummary, 394, 42, 308, 54, "No sleep, hibernate, shutdown, or missing-sample battery loss yet.")
-  ThemedFrameGadget(18, 124, 700, 112, "Today")
-  TextGadget(#GadgetBatteryDailySummary, 34, 148, 668, 74, "Waiting for battery samples.")
-  ThemedFrameGadget(18, 254, 340, 194, "Visible Log Columns")
-  CheckBoxGadget(#GadgetLogShowAverage, 40, 286, 84, 20, "Avg time")
-  CheckBoxGadget(#GadgetLogShowInstant, 154, 286, 96, 20, "Now/rate")
-  CheckBoxGadget(#GadgetLogShowWindows, 268, 286, 84, 20, "Win time")
-  CheckBoxGadget(#GadgetLogShowConnected, 40, 314, 100, 20, "Plugged in")
-  CheckBoxGadget(#GadgetLogShowPower, 154, 314, 84, 20, "Batt W")
-  CheckBoxGadget(#GadgetLogShowBrightness, 268, 314, 84, 20, "Laptop %")
-  CheckBoxGadget(#GadgetLogShowScreen, 40, 342, 84, 20, "Screen")
-  CheckBoxGadget(#GadgetLogShowEvents, 154, 342, 84, 20, "Markers")
-  sectionHeader = TextGadget(#PB_Any, 34, 372, 308, 18, "Display only")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 396, 308, 16, "Copy CSV includes all columns.")
-  ButtonGadget(#GadgetSettingsExport, 40, 418, 126, 24, "Export settings")
-  ButtonGadget(#GadgetSettingsImport, 190, 418, 126, 24, "Import settings")
-  ThemedFrameGadget(378, 254, 340, 194, "Battery Analysis")
-  TextGadget(#GadgetBatteryAnalysisSummary, 394, 278, 308, 132, "Waiting for retained battery rows.")
-  ButtonGadget(#GadgetBatteryAnalysisRefresh, 476, 418, 144, 24, "Refresh analysis")
-
-  ; Power Use tab: show the compact PP Power Use row without crowding the live
-  ; battery panel. Method details live in README/FUNCTION_MAP.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "Power Use")
-  BeginThemeTab()
-  ThemedFrameGadget(18, 18, 340, 174, "App Battery Cost")
-  sectionHeader = TextGadget(#PB_Any, 34, 42, 308, 20, "Last 60s + Average")
-  UseBoldFont(sectionHeader)
-  TextGadget(#GadgetPowerUseSummary, 34, 68, 308, 96, "Waiting for 60 seconds of app CPU samples.")
-  ThemedFrameGadget(378, 18, 340, 174, "Battery Source")
-  sectionHeader = TextGadget(#PB_Any, 394, 42, 308, 20, "Current read path")
-  UseBoldFont(sectionHeader)
-  TextGadget(#GadgetPowerUseStatus, 394, 68, 308, 96, "Battery source appears after the first read.")
-  powerUseText$ = "- App power draw estimates this app's battery use." + #CRLF$
-  powerUseText$ + "- Full-to-empty cost converts that draw into runtime seconds." + #CRLF$
-  powerUseText$ + "- 0.00 mW is normal when plugged in, idle, or missing watts." + #CRLF$
-  powerUseText$ + "- This is not a hardware power meter."
-  idleText$ = "- Compare against your best log rows at the same brightness." + #CRLF$
-  idleText$ + "- If both plans are 1 W+ high, suspect platform/display idle drift." + #CRLF$
-  idleText$ + "- Reboot, wait idle, then run Battery Test > Compare." + #CRLF$
-  idleText$ + "- Check screen, Energy Saver, update, and app rows."
-  ThemedFrameGadget(18, 210, 340, 238, "Reading the Estimate")
-  sectionHeader = TextGadget(#PB_Any, 34, 234, 308, 20, "Meaning")
-  UseBoldFont(sectionHeader)
-  TextGadget(#GadgetPowerUseInterpretation, 34, 262, 308, 154, powerUseText$)
-  ThemedFrameGadget(378, 210, 340, 238, "Idle Checks")
-  sectionHeader = TextGadget(#PB_Any, 394, 234, 308, 20, "What to compare")
-  UseBoldFont(sectionHeader)
-  TextGadget(#GadgetPowerUseIdleChecklist, 394, 262, 308, 126, idleText$)
-  ButtonGadget(#GadgetProcessHandlingButton, 576, 418, 126, 24, "Processes")
-
-  ; Battery Test tab: live calibration/test observer. It records what Windows
-  ; reports, including plugged-in discharging states used by vendor calibration.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "Battery Test")
-  BeginThemeTab()
-  ThemedFrameGadget(18, 18, 340, 224, "Workflow")
-  sectionHeader = TextGadget(#PB_Any, 34, 42, 308, 18, "Choose what to record")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 64, 308, 34, "Monitor watches. Manual is unplug-only. Compare tests Windows vs PowerPilot plans.")
-  TextGadget(#PB_Any, 34, 104, 58, 18, "Mode:")
-  TextGadget(#GadgetBatteryTestMode, 98, 104, 230, 18, "Monitor")
-  TextGadget(#PB_Any, 34, 128, 58, 18, "Phase:")
-  TextGadget(#GadgetBatteryTestPhase, 98, 128, 104, 18, "Idle")
-  TextGadget(#PB_Any, 214, 128, 64, 18, "Elapsed:")
-  TextGadget(#GadgetBatteryTestElapsed, 282, 128, 60, 18, "0h 00m")
-  TextGadget(#GadgetBatteryCompareIdleLabel, 34, 154, 56, 18, "Settle:")
-  SpinGadget(#GadgetBatteryCompareIdleMinutes, 94, 150, 58, 22, #BatteryCompareMinIdleMinutes, #BatteryCompareMaxIdleMinutes, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryCompareIdleUnit, 158, 154, 22, 18, "min")
-  TextGadget(#GadgetBatteryCompareMeasureLabel, 184, 154, 58, 18, "Record:")
-  SpinGadget(#GadgetBatteryCompareMeasureMinutes, 246, 150, 58, 22, #BatteryCompareMinMeasureMinutes, #BatteryCompareMaxMeasureMinutes, #PB_Spin_Numeric)
-  TextGadget(#GadgetBatteryCompareMeasureUnit, 310, 154, 22, 18, "min")
-  ButtonGadget(#GadgetBatteryTestStart, 34, 184, 92, 24, "Manual")
-  ButtonGadget(#GadgetBatteryCompareTest, 136, 184, 92, 24, "Compare")
-  ButtonGadget(#GadgetBatteryTestLenovo, 34, 212, 92, 24, "Calibration")
-  ButtonGadget(#GadgetBatteryTestEnd, 136, 212, 92, 24, "End")
-
-  ThemedFrameGadget(378, 18, 340, 174, "Live Windows Readings")
-  sectionHeader = TextGadget(#PB_Any, 394, 42, 308, 18, "Updates every second on this tab")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 394, 66, 128, 18, "Battery:")
-  TextGadget(#GadgetBatteryTestPercent, 528, 66, 174, 18, "Unknown")
-  TextGadget(#PB_Any, 394, 90, 128, 18, "Remaining:")
-  TextGadget(#GadgetBatteryTestRemaining, 528, 90, 174, 18, "Unknown")
-  TextGadget(#PB_Any, 394, 114, 128, 18, "Watts:")
-  TextGadget(#GadgetBatteryTestWatts, 528, 114, 174, 18, "Unknown")
-  TextGadget(#PB_Any, 394, 138, 128, 18, "Estimate:")
-  TextGadget(#GadgetBatteryTestEstimate, 528, 138, 174, 18, "Unknown")
-  TextGadget(#GadgetBatteryTestGuide, 394, 162, 308, 20, "Next: click Manual test, Calibration, or just monitor.")
-
-  ThemedFrameGadget(18, 252, 340, 196, "Report and Log")
-  sectionHeader = TextGadget(#PB_Any, 34, 276, 308, 18, "What gets saved")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 34, 298, 308, 30, "PowerPilot writes BATTERY TEST rows. End freezes a report; Open report uses the latest saved file.")
-  ButtonGadget(#GadgetBatteryTestOpenReport, 102, 334, 104, 24, "Open report")
-  ButtonGadget(#GadgetBatteryTestCopy, 224, 334, 104, 24, "Copy report")
-  TextGadget(#GadgetBatteryTestSummary, 34, 368, 308, 70, "Monitor mode: no test is running.")
-
-  ThemedFrameGadget(378, 210, 340, 238, "Calibration Drain Helper")
-  sectionHeader = TextGadget(#PB_Any, 394, 234, 308, 18, "Auto uses CPU load during calibration")
-  UseBoldFont(sectionHeader)
-  TextGadget(#PB_Any, 394, 256, 308, 34, "Auto adjusts local CPU load to aim for the target time, then stops when charging starts.")
-  TextGadget(#PB_Any, 394, 306, 86, 18, "Target min:")
-  SpinGadget(#GadgetBatteryLoadMinutes, 492, 302, 82, 22, 15, 720, #PB_Spin_Numeric)
-  SetGadgetState(#GadgetBatteryLoadMinutes, ClampInt(gSettings\BatteryCalibrationDrainMinutes, 15, 720))
-  ButtonGadget(#GadgetBatteryLoadAuto, 602, 300, 100, 26, "Auto")
-  TextGadget(#GadgetBatteryLoadAutoStatus, 394, 336, 308, 18, "Auto off")
-  TextGadget(#PB_Any, 394, 362, 78, 18, "Load:")
-  TextGadget(#GadgetBatteryLoadStatus, 482, 362, 220, 18, "Off")
-  CheckBoxGadget(#GadgetBatteryLoadTestMode, 394, 390, 140, 22, "Test mode")
-  TextGadget(#GadgetBatteryLoadNote, 394, 418, 308, 24, "Test mode writes extra controller rows for tuning.")
-
-  ; About tab: concise in-app identity, license, privacy, and operating model.
-  CloseGadgetList()
-  AddGadgetItem(#GadgetPanel, -1, "About")
-  BeginThemeTab()
-  aboutPurpose$ = "Local tray app for power plans, battery history, screen events, and CSV export."
-  ThemedFrameGadget(18, 18, 700, 84, "PowerPilot")
-  aboutTitle = TextGadget(#PB_Any, 34, 42, 668, 20, #AppFullName$, #PB_Text_Center)
-  aboutSubtitle = TextGadget(#GadgetAboutPurpose, 34, 66, 668, 28, aboutPurpose$, #PB_Text_Center)
-  UseBoldFont(aboutTitle)
-
-  aboutOperation$ = "Windows power mode chooses the plan:" + #CRLF$
-  aboutOperation$ + "- Best performance -> PowerPilot Maximum" + #CRLF$
-  aboutOperation$ + "- Balanced -> PowerPilot Balanced" + #CRLF$
-  aboutOperation$ + "- Best power efficiency -> PowerPilot Battery" + #CRLF$
-  aboutOperation$ + "- Edit values on Plans; choose mode in Windows."
-  ThemedFrameGadget(18, 118, 340, 120, "Plan Follow")
-  TextGadget(#GadgetAboutOperation, 34, 142, 308, 78, aboutOperation$)
-
-  aboutData$ = "- Battery percent, time, watts, and plug state." + #CRLF$
-  aboutData$ + "- Screen state, brightness, Energy Saver, power events, and app rows."
-  ThemedFrameGadget(378, 118, 340, 120, "Logged Data")
-  TextGadget(#GadgetAboutData, 394, 142, 308, 78, aboutData$)
-
-  aboutVersion$ = "- Reads local Windows power, battery, display, CPU, and brightness data." + #CRLF$
-  aboutVersion$ + "- Writes local settings, retained log rows, and owned plan values." + #CRLF$
-  aboutVersion$ + "- Sends nothing by itself."
-  ThemedFrameGadget(18, 252, 340, 120, "Local Data")
-  TextGadget(#GadgetAboutVersion, 34, 276, 308, 78, aboutVersion$)
-
-  aboutBoundaries$ = "- Store developer: Dofta." + #CRLF$
-  aboutBoundaries$ + "- Copyright: Dofta. MIT License." + #CRLF$
-  aboutBoundaries$ + "- Manual, README, and LICENSE bundled."
-  ThemedFrameGadget(378, 252, 340, 120, "Files")
-  TextGadget(#GadgetAboutLicense, 394, 276, 308, 50, aboutBoundaries$)
-  ButtonGadget(#GadgetAboutOpenManual, 394, 334, 98, 26, "USER MANUAL")
-  ButtonGadget(#GadgetAboutOpenReadme, 502, 334, 92, 26, "README")
-  ButtonGadget(#GadgetAboutOpenLicense, 604, 334, 98, 26, "LICENSE")
-
-  aboutBoundaries$ = "PowerPilot does not measure CPU package watts, display watts, fan power, temperature, Wi-Fi, storage, GPU load, or other apps." + #CRLF$
-  aboutBoundaries$ + "Power Use estimates only this app's battery cost; it is not a hardware meter."
-  ThemedFrameGadget(18, 380, 700, 72, "Important Boundaries")
-  TextGadget(#GadgetAboutBoundaries, 34, 406, 668, 40, aboutBoundaries$, #PB_Text_Center)
-  CloseGadgetList()
-  CloseGadgetList()
+  PopulateTabControls()
 
   CanvasGadget(#GadgetDarkTabBar, 12, 12, 736, 28)
   CanvasGadget(#GadgetDarkPanelTopBorder, 12, 39, 736, 1)
   CanvasGadget(#GadgetDarkPanelLeftBorder, 12, 39, 1, 459)
   CanvasGadget(#GadgetDarkPanelRightBorder, 747, 39, 1, 459)
   CanvasGadget(#GadgetDarkPanelBottomBorder, 12, 497, 736, 1)
-  ButtonGadget(#GadgetHideToTray, 14, 512, 96, 28, "Hide")
-  ButtonGadget(#GadgetExit, 650, 512, 96, 28, "Exit")
+  ButtonGadget(#GadgetHideToTray, 0, 0, 120, 32, "Hide to tray")
+  ButtonGadget(#GadgetExit, 0, 0, 96, 32, "Exit")
   StoreUiBaseLayout()
   ApplyMainWindowLayoutScale()
 
@@ -9979,7 +9508,6 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   LogStartupPowerEvents()
   AutoSetInitialBatteryDrainFromLog()
   SetGadgetState(#GadgetBatteryStartupDrain, ClampInt(gSettings\BatteryStartupDrainPctPerHour, 1, 100))
-  ApplyScreenAwakeRuntime(#False)
   WriteBatteryAppEvent("PowerPilot start")
   CleanupOldPowerPilotVersions(#False, #True)
   LoadBatteryGraphFromLog()
@@ -10097,8 +9625,6 @@ Procedure RunGui(showWindow.i, applyHiddenStartupSettings.i = #False)
           Case #TimerDeepIdleStart
             RunQueuedDeepIdleModeChange()
 
-          Case #TimerScreenAwakeStart
-            RunQueuedScreenAwakeModeChange()
 
           Case #TimerBatteryCompare
             UpdateBatteryCompareTest()
@@ -10112,8 +9638,6 @@ Procedure RunGui(showWindow.i, applyHiddenStartupSettings.i = #False)
           Case #TimerHighCpuThrottleFinish
             FinishHighCpuBatterySaverThrottleScan()
 
-          Case #TimerScreenAwakeNudge
-            NudgeScreenAwakeDisplayIdle()
         EndSelect
       Case #PB_Event_SizeWindow
         If EventWindow() = #WindowMain And Not gSizingMainWindow

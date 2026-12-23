@@ -68,7 +68,7 @@ Global blockedCalls.i
     $api=Set-TestProcedure $api ForegroundProcessId '  ProcedureReturn fakeForeground'
     Set-Content .\PowerPilot_PlanProcessPowerApi.pb $api -Encoding utf8
     $blank=Get-Content .\PowerPilot_BlankScreen.pb -Raw
-    $blank=Set-TestProcedure $blank ChangeBlankSaver '  End 94'
+    $blank=Set-TestProcedure $blank RestoreLegacySaver '  End 94'
     Set-Content .\PowerPilot_BlankScreen.pb $blank -Encoding utf8
     $bt=Get-Content .\PowerPilot_BatteryTest.pb -Raw
     $bt=Set-TestProcedure $bt SaveBatteryTestReportFile '  ProcedureReturn ""'

@@ -28,7 +28,7 @@ Procedure ResetTestPlans()
   InvalidateSchemeCache()
   fakeActivations = 0 : fakeCreates = 0 : fakeDenied = 0 : fakeDelete$ = ""
   fakeConfigs = 0 : fakeConfigFails = #False : fakeDuplicateGuid$ = ""
-  fakeIgnoreSwitch = #False : fakePower = #True : gBlankScreen = #False : gSettings\KeepScreenAwake = #False
+  fakeIgnoreSwitch = #False : fakePower = #True : gBlankScreen = #False
   gMonitorInitialized = #False : gLastObservedActiveGuid$ = "" : gLastObservedPowerModeGuid$ = ""
   gBatteryCompareStage = #BatteryCompareInactive : gBatteryTestActive = #False
   gBattery\Valid = #True : gBattery\Connected = #False : gBattery\DisconnectedBattery = #True
@@ -110,11 +110,11 @@ gBatteryCompareHeldBrightness = 70 : fakeBrightness = 44
 result = BatteryCompareBrightnessStillHeld(#True)
 Verify(Bool(Not result And fakeBrightnessWrite <> 70),"A manual brightness change survives comparison abort")
 ResetTestPlans()
-gSettings\KeepScreenAwake = #True : gBlankScreen = #True
+gBlankScreen = #True
 gBatteryCompareStage = #BatteryComparePowerPilotMeasure
 fakeExecution = #ES_CONTINUOUS | #ES_SYSTEM_REQUIRED | #ES_DISPLAY_REQUIRED
 ResetBatteryCompareState()
-Verify(Bool(fakeExecution = #ES_CONTINUOUS And Not gScreenAwakeActive),"Blank mode releases the comparison display hold")
+Verify(Bool(fakeExecution = #ES_CONTINUOUS),"Screen saver mode releases the comparison display hold")
 ResetTestPlans()
 fakeActive$ = #FakeMaximum$ : fakeIgnoreSwitch = #True
 StartBatteryCompareTest()
@@ -185,7 +185,7 @@ Verify(Bool(fakeActive$ = #FakeBattery$ And fakeActivations = 0),"Ordinary exit 
 
 ResetTestPlans()
 fakeTimers(0,0) = 600 : fakeTimers(1,0) = 900 : fakeTimers(0,1) = 60 : fakeTimers(1,1) = 120
-Verify(Bool(SaveBlankScreenState("test.scr",1,900)),"Screen saver backup in private settings")
+Verify(Bool(SaveBlankScreenState() And BlankScreenValue("Saver","TimersOnly") = "1" And BlankScreenValue("Saver","Previous") = ""),"New timer backups leave the Windows screen saver alone")
 Verify(Bool(ApplyBlankScreenTimers(#FakeBattery$,#True) And fakeTimers(0,0) = 0 And fakeTimers(1,0) = 0 And fakeTimers(0,1) = 0 And fakeTimers(1,1) = 0),"Blank mode disables all four simulated off timers")
 Verify(Bool(ApplyBlankScreenTimers(#FakeBattery$,#True)),"Reapplying blank mode is safe")
 fakeTimers(1,1) = 42
@@ -193,6 +193,9 @@ Verify(Bool(ApplyBlankScreenTimers(#FakeBattery$,#False) And fakeTimers(0,0) = 6
 fakeDenied = #True
 Verify(Bool(Not ApplyBlankScreenTimers(#FakeBattery$,#True)),"Denied display timer writes are reported")
 fakeDenied = #False
+Verify(Bool(SetBlankScreen(#False) And Not BlankScreenEnabled()),"A timer-only restore never calls the legacy screen saver writer")
+Verify(Bool(SetBlankScreen(#True) And gBlankScreen And BlankScreenValue("Saver","TimersOnly") = "1"),"Screen saver mode enables without selecting a particular saver")
+Verify(Bool(SetBlankScreen(#False) And Not gBlankScreen And fakeTimers(1,1) = 42),"Disabling leaves the user-selected saver and original timers intact")
 
 fakePid = 999999 : fakeStarted = 443322 : fakeEco = 0
 gProcessEcoThrottleOptOutPids(Str(fakePid)) = #True

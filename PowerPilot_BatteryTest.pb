@@ -690,57 +690,6 @@ Procedure.i BatteryCompareDisplayHoldActive()
   ProcedureReturn Bool(gBatteryCompareStage <> #BatteryCompareInactive And gBatteryCompareStage <> #BatteryCompareComplete)
 EndProcedure
 
-Procedure ResetScreenAwakeDisplayIdle()
-  ResetPowerPilotDisplayIdle()
-  gScreenAwakeLastDisplayNudge = Date()
-EndProcedure
-
-Procedure ScheduleScreenAwakeNudgeTimer()
-  If IsWindow(#WindowMain) = #False
-    ProcedureReturn
-  EndIf
-  RemoveWindowTimer(#WindowMain, #TimerScreenAwakeNudge)
-  If gSettings\KeepScreenAwake And Not gBlankScreen And gScreenAwakeDisplayNudgeInterval > 0
-    AddWindowTimer(#WindowMain, #TimerScreenAwakeNudge, gScreenAwakeDisplayNudgeInterval * 1000)
-  EndIf
-EndProcedure
-
-Procedure RefreshScreenAwakeDisplayNudgeTiming()
-  gScreenAwakeDisplayNudgeInterval = BatteryCompareDisplayNudgeIntervalSeconds()
-  ResetScreenAwakeDisplayIdle()
-  ScheduleScreenAwakeNudgeTimer()
-EndProcedure
-
-Procedure NudgeScreenAwakeDisplayIdle()
-  If gSettings\KeepScreenAwake = #False Or gBlankScreen
-    ProcedureReturn
-  EndIf
-  RefreshScreenAwakeDisplayNudgeTiming()
-EndProcedure
-
-Procedure ApplyScreenAwakeRuntime(logChange.i = #False)
-  Protected requested.i = Bool(gSettings\KeepScreenAwake And Not gBlankScreen)
-  If requested
-    If gScreenAwakeActive = #False
-      gScreenAwakeActive = #True
-      If logChange : LogAction("Keep screen on enabled.") : EndIf
-    EndIf
-    RefreshScreenAwakeDisplayNudgeTiming()
-  Else
-    If gScreenAwakeActive
-      If logChange : LogAction("Keep screen on disabled.") : EndIf
-    EndIf
-    gScreenAwakeActive = #False
-    gScreenAwakeLastDisplayNudge = 0
-    gScreenAwakeDisplayNudgeInterval = 0
-    If IsWindow(#WindowMain)
-      RemoveWindowTimer(#WindowMain, #TimerScreenAwakeNudge)
-    EndIf
-    If BatteryCompareDisplayHoldActive() = #False
-      SetPowerPilotExecutionState(#ES_CONTINUOUS)
-    EndIf
-  EndIf
-EndProcedure
 
 Procedure.i BatteryCompareBrightnessStillHeld(force.i = #False, context$ = "")
   Protected now.q = Date()
@@ -797,13 +746,7 @@ Procedure HoldBatteryCompareDisplay(hold.i)
   Else
     gBatteryCompareLastDisplayNudge = 0
     gBatteryCompareDisplayNudgeInterval = 0
-    If gSettings\KeepScreenAwake And Not gBlankScreen
-      gScreenAwakeActive = #False
-      ApplyScreenAwakeRuntime(#False)
-    Else
-      gScreenAwakeActive = #False
-      SetPowerPilotExecutionState(#ES_CONTINUOUS)
-    EndIf
+    SetPowerPilotExecutionState(#ES_CONTINUOUS)
   EndIf
 EndProcedure
 

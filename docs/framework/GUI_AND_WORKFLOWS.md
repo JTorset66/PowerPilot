@@ -1,6 +1,6 @@
 # GUI And Workflows
 
-PowerPilot uses one fixed-size tabbed PureBasic window. Gadgets are declared in the main enumeration and created in `CreateMainWindow()`. Event dispatch is centralized in `HandleAction()`.
+PowerPilot uses one resizable tabbed PureBasic window. `CreateMainWindow()` builds the window and `PowerPilot_TabLayout.pb` arranges controls on each page. `HandleAction()` dispatches user actions.
 
 ## Tab Order
 
@@ -14,9 +14,9 @@ PowerPilot uses one fixed-size tabbed PureBasic window. Gadgets are declared in 
 8. Battery Test
 9. About
 
-The visible tab captions stay descriptive. On Windows the panel keeps native
-tab behavior and only adds caption padding, avoiding style overrides that can
-disturb child-control rendering.
+Native tabs wrap onto extra rows as needed. When the window is restored or
+resized, each group uses the available width after accounting for zoom,
+margins and scrollbars. Sections stack when adjacent controls would overlap.
 
 The tab content container must stay inside PureBasic's reported panel item
 area (`#PB_Panel_ItemWidth` / `#PB_Panel_ItemHeight`). Oversizing it can cover
@@ -25,14 +25,14 @@ title label instead of native `FrameGadget()` or full overlay canvases. This is
 intentional: native frames repaint inconsistently inside the themed tab
 container, and full overlay canvases can block controls.
 
-Secondary popups follow the main window View scale, then recenter over the
-current main window frame and clamp to the active monitor work area. This keeps
-dialogs aligned with the app when the main window is moved, maximized, or
-scaled.
+Secondary windows use Windows display scaling and stay within the current
+monitor work area. The saved tab zoom applies to the nine main pages.
 
 ## Overview
 
-Shows current active PowerPilot plan, Windows power mode, battery state, Energy Saver state, latest action, concise CPU/GPU identity, display state/brightness, battery runtime/capacity summary, PowerPilot read/log cadence, startup controls, a `Keep screen on` display-awake checkbox, and the Windows/Light/Dark theme selector. Fast behavior checkboxes save through a short debounce and read the current gadget state when the timer fires, so rapid on/off clicks settle to the final visible state. `Keep screen on` uses Windows display/system-required execution state plus the same adaptive display-idle nudge used by the compare test, but it does not force or restore brightness. The bottom controls include `Hide` and `Exit`.
+Overview shows power, battery, hardware and display status alongside startup options, theme and zoom. Zoom ranges from 80% to 200% relative to Windows display scaling. Screen saver mode sets the idle and lock display timers to Never for the three managed plans. Screen saver settings opens the Windows chooser. Sleep and lid actions still apply.
+
+Fast behavior checkboxes read the final state after a short delay. The bottom controls include `Hide to tray` and `Exit`.
 
 ## Plans
 

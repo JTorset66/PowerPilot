@@ -17,6 +17,7 @@ EnsureSettingsDirectory()
 out=CreateFile(#PB_Any,GetPathPart(ProgramFilename())+"metrics.txt")
 If Not out : End 35 : EndIf
 LoadSettings()
+gSettings\TabZoom = 100
 gSettings\BatteryLogEnabled=#True
 gSettings\BatteryLogShowEvents=#True
 gSettings\UsePowerPilotPlans=#False
@@ -235,16 +236,23 @@ If simulatedBattery
   WriteStringN(out,"Idle flags, scheduled logging, charge rate, capacity, reconnect and manual refresh passed.")
 EndIf
 
-; Every tab must scale on first visit and return to its original geometry.
+; The viewport follows the window, while text and controls follow only Zoom.
 Global Dim widths.i(8)
 Global pass.i, container.i
+Global initialButtonHeight.i = GadgetHeight(#GadgetScreenSaverSettings)
+Global initialFont.i = gUiFontSize
+Global initialShellHeight.i = GadgetHeight(#GadgetExit)
+Global selectedZoom.i, originalWidth.i, originalHeight.i, rowCount.i, zoomIndex.i, viewport.i
 If CountGadgetItems(#GadgetPanel) <> 9 Or ListSize(gThemePageContainers()) <> 9 : End 80 : EndIf
+If GetGadgetText(#GadgetZoom) <> "100%" Or initialFont <> #UiFontBaseSize : End 84 : EndIf
+If GetGadgetText(#GadgetBlankScreen) <> "Screen saver mode" : End 85 : EndIf
 For pass = 0 To 2
   ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,#MainWindowBaseWidth+(pass%2)*100,#MainWindowBaseHeight+(pass%2)*90)
   For k = 0 To 8
     SetGadgetState(#GadgetPanel,k)
     RefreshSelectedTab()
     If Not gPageLaidOut(k+1) : End 81 : EndIf
+    If gUiFontSize <> initialFont Or GadgetHeight(#GadgetScreenSaverSettings) <> initialButtonHeight : End 86 : EndIf
     SelectElement(gThemePageContainers(),k)
     container = gThemePageContainers()
     Select pass
@@ -265,5 +273,112 @@ For k=1 To 20
   ApplyMainWindowLayoutScale()
 Next
 Sample("resize20")
+
+; Exercise the same command as the Overview combo box, including persistence.
+; A tab can wrap into two rows and the panel content must still fit below it.
+Global pageRect.RECT, panelRect.RECT, itemRect.RECT, activeParent.i
+Global previousColumn.i = BatteryLogColumnWidth(0)
+Global pageCount.i
+For zoomIndex=0 To CountGadgetItems(#GadgetZoom)-1
+  SetGadgetState(#GadgetPanel,0)
+  ApplyMainWindowLayoutScale()
+  originalWidth = WindowWidth(#WindowMain)
+  originalHeight = WindowHeight(#WindowMain)
+  selectedZoom = Val(GetGadgetItemText(#GadgetZoom,zoomIndex))
+  SetGadgetState(#GadgetZoom,zoomIndex)
+  HandleAction(#GadgetZoom)
+  If selectedZoom <> gSettings\TabZoom Or Abs(gUiScale*100-selectedZoom) > 0.01 : End 87 : EndIf
+  If WindowWidth(#WindowMain) <> originalWidth Or WindowHeight(#WindowMain) <> originalHeight : End 88 : EndIf
+  If Abs(GadgetHeight(#GadgetScreenSaverSettings)-UiScaleInt(32)) > 1 : End 89 : EndIf
+  If GadgetHeight(#GadgetExit) <> initialShellHeight : End 90 : EndIf
+  If Not OpenPreferences(SettingsPath()) : End 91 : EndIf
+  If ReadPreferenceInteger("TabZoom",0) <> selectedZoom : End 92 : EndIf
+  ClosePreferences()
+  ; Exercise a larger window followed by Restore Down and a narrower size.
+  ; The restored client at 125% has room for two compact columns, even
+  ; though its unzoomed content is narrower than the old 848 pixel cutoff.
+  For viewport=0 To 3
+    Select viewport
+      Case 0 : ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,540,580)
+      Case 1 : ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,1160,820)
+      Case 2 : ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,#MainWindowBaseWidth,#MainWindowBaseHeight)
+      Case 3 : ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,900,680)
+    EndSelect
+    For k=0 To 8
+      SetGadgetState(#GadgetPanel,k)
+      ApplyMainWindowLayoutScale()
+      If gUiFontSize <> Round(#UiFontBaseSize*selectedZoom/100.0,#PB_Round_Nearest) : End 93 : EndIf
+      If gSettings\TabZoom <> selectedZoom Or GadgetHeight(#GadgetExit) <> initialShellHeight : End 94 : EndIf
+      SelectElement(gThemePageContainers(),k)
+      container = gThemePageContainers()
+      If viewport = 2 And selectedZoom = 125
+        If GetGadgetAttribute(container,#PB_ScrollArea_InnerWidth) > GadgetWidth(container) : End 102 : EndIf
+        Select k
+          Case 0
+            If GadgetY(gFrameProcessor) <> GadgetY(gFrameOverviewBattery) Or GadgetX(gFrameProcessor) <= GadgetX(gFrameOverviewBattery)+GadgetWidth(gFrameOverviewBattery) : End 103 : EndIf
+            If GadgetY(#GadgetAutoStart) <> GadgetY(#GadgetZoom) Or GadgetX(#GadgetAutoStart) <= GadgetX(#GadgetZoom)+GadgetWidth(#GadgetZoom) : End 104 : EndIf
+            If GadgetX(gIntroOverview) <= GadgetX(#GadgetScreenSaverSettings)+GadgetWidth(#GadgetScreenSaverSettings) : End 105 : EndIf
+          Case 1
+            If GadgetX(#GadgetPlanDcBoost) <= GadgetX(#GadgetPlanAcBoost)+GadgetWidth(#GadgetPlanAcBoost) : End 106 : EndIf
+          Case 2
+            If GadgetX(#GadgetThrottleMaintenance) <= GadgetX(#GadgetEnergySaverMode)+GadgetWidth(#GadgetEnergySaverMode) : End 107 : EndIf
+          Case 3
+            If GadgetX(#GadgetBatteryLogMinutes) <= GadgetX(#GadgetBatteryLogEnabled)+GadgetWidth(#GadgetBatteryLogEnabled) : End 108 : EndIf
+          Case 4
+            If GadgetY(gFrameBatteryStatus) <> GadgetY(gFrameBatteryEstimate) : End 109 : EndIf
+          Case 5
+            If GadgetX(#GadgetBatteryOffLossSummary) <= GadgetX(#GadgetBatterySessionSummary)+GadgetWidth(#GadgetBatterySessionSummary) : End 110 : EndIf
+            If GadgetX(#GadgetBatteryAnalysisRefresh) <= GadgetX(#GadgetSettingsImport)+GadgetWidth(#GadgetSettingsImport) : End 111 : EndIf
+          Case 6
+            If GadgetX(#GadgetPowerUseStatus) <= GadgetX(#GadgetPowerUseSummary)+GadgetWidth(#GadgetPowerUseSummary) : End 112 : EndIf
+          Case 7
+            If GadgetX(#GadgetBatteryTestGuide) <= GadgetX(#GadgetBatteryTestEnd)+GadgetWidth(#GadgetBatteryTestEnd) : End 113 : EndIf
+            If GadgetY(#GadgetBatteryTestElapsed) <= GadgetY(#GadgetBatteryTestPhase) : End 114 : EndIf
+          Case 8
+            If GadgetX(#GadgetAboutData) <= GadgetX(#GadgetAboutOperation)+GadgetWidth(#GadgetAboutOperation) : End 115 : EndIf
+        EndSelect
+      EndIf
+      GetClientRect_(GadgetID(#GadgetPanel), @panelRect)
+      SendMessage_(GadgetID(#GadgetPanel), #TCM_ADJUSTRECT, 0, @panelRect)
+      GetWindowRect_(GadgetID(container), @pageRect)
+      MapWindowPoints_(0,GadgetID(#GadgetPanel),@pageRect,2)
+      If pageRect\top < panelRect\top-3 Or pageRect\bottom > panelRect\bottom+3 : End 95 : EndIf
+      If viewport=0 And GetGadgetAttribute(container,#PB_ScrollArea_InnerHeight) <= GadgetHeight(container) And selectedZoom >= 100 : End 96 : EndIf
+      ; Check all direct tab controls against the scrolling content, including
+      ; anonymous labels, dividers and the last row of each page.
+      ForEach gThemeFrames()
+        If gThemeFrames()\Page = k+1
+          activeParent = GetParent_(GadgetID(gThemeFrames()\Gadget))
+          Break
+        EndIf
+      Next
+      ForEach gUiLayout()
+        If gUiLayout()\Parent <> activeParent : Continue : EndIf
+        GetWindowRect_(gUiLayout()\Hwnd,@itemRect)
+        MapWindowPoints_(0,activeParent,@itemRect,2)
+        If itemRect\right > DesktopScaledX(GetGadgetAttribute(container,#PB_ScrollArea_InnerWidth))+3 Or itemRect\bottom > DesktopScaledY(GetGadgetAttribute(container,#PB_ScrollArea_InnerHeight))+3
+          WriteStringN(out,"Out of bounds tab "+Str(k)+" zoom "+Str(selectedZoom)+" control "+Str(gUiLayout()\Gadget)+" right "+Str(itemRect\right)+" bottom "+Str(itemRect\bottom))
+          FlushFileBuffers(out)
+          End 97
+        EndIf
+      Next
+      pageCount + 1
+    Next
+    If viewport = 0
+      rowCount = SendMessage_(GadgetID(#GadgetPanel),#TCM_GETROWCOUNT,0,0)
+      If rowCount < 2 : End 98 : EndIf
+      If GadgetY(gFrameProcessor) <= GadgetY(gFrameOverviewBattery) : End 99 : EndIf
+    ElseIf viewport = 3 And selectedZoom = 125
+      If GadgetY(#GadgetAutoStart) <= GadgetY(#GadgetZoom) Or GadgetY(gFrameProcessor) <> GadgetY(gFrameOverviewBattery) : End 116 : EndIf
+    ElseIf selectedZoom <= 110
+      If GadgetY(gFrameProcessor) <> GadgetY(gFrameOverviewBattery) : End 100 : EndIf
+    EndIf
+  Next
+Next
+SetGadgetState(#GadgetPanel,0)
+SetGadgetState(#GadgetZoom,2)
+HandleAction(#GadgetZoom)
+If gSettings\TabZoom <> 100 Or Abs(BatteryLogColumnWidth(0)-previousColumn) > 1 : End 101 : EndIf
+WriteStringN(out,Str(pageCount)+" layouts passed. Restored windows kept compact columns, narrow groups stacked and zoom stayed fixed.")
 CloseFile(out)
 End 0

@@ -7,7 +7,8 @@ This map describes the current `PowerPilot_V1.3.pb` source layout so stale code 
 `PowerPilot_V1.3.pb` remains the compile entry point. Heavy regions are split into `XIncludeFile` units at their original source positions so procedure order stays behavior-neutral:
 
 - `PowerPilot_BatteryTest.pb` - Battery Test, calibration, CPU drain helper, and plan comparison workflows.
-- `PowerPilot_BlankScreen.pb` handles the Windows Blank screen saver, per-plan AC and DC display timers, and local recovery data for the Overview checkbox.
+- `PowerPilot_BlankScreen.pb` opens Windows screen saver settings and manages display timers, local recovery data and legacy Blank backups.
+- `PowerPilot_TabLayout.pb` builds and reflows all nine pages in logical units. `ApplyMainWindowLayoutScale` tracks viewport, DPI and saved zoom separately. `ChangeTabZoom` handles the Overview combo box.
 - `PowerPilot_PlanProcessPowerApi.pb` - Windows power APIs, `powercfg` plan management, managed-plan install/apply logic, process sampling, and EcoQoS throttling.
 - `PowerPilot_ThemeAndPopups.pb` - UI scaling helpers, theme drawing, dark/light popup theming, process popup chrome, and view-scale refresh.
 - `PowerPilot_DisplayAndGraph.pb` - PowerPilot Log preview, Overview panels, Power Use details, Battery display refresh, and Battery Graph canvas drawing.
@@ -88,7 +89,7 @@ This map describes the current `PowerPilot_V1.3.pb` source layout so stale code 
 - Window and tray: `CreateMainWindow`, `CreateTrayMenu`, `SetupTray`, `HideToTray`, `ShowFromTray`, `MainWindowVisible`.
 - Timer handling: `DesiredRefreshInterval`, `StartRefreshTimer`, `RefreshActiveTimer`, `RunPeriodicRefresh`; the main GUI loop stays blocking so the tab window paints normally, while `#TimerRefresh` owns periodic battery/log refresh. Deep idle tray mode uses a 5-minute timer and `ApplySelfDeepIdleThrottle` marks PowerPilot as EcoQoS while hidden.
 - UI helpers: `SetGadgetTextIfChanged`, `EnsureUiFonts`, `UseBoldFont`, `StoreUiBaseLayout`, `ApplyMainWindowLayoutScale`, `ApplyPlanListColumnWidths`, `SetTip`, `ApplyToolTips`.
-- Theme and framing: `BeginThemeTab` creates a paintable container sized to the PureBasic panel item area; `ThemedFrameGadget`, `DrawThemeFrame`, and `DrawThemeFrames` draw section frames as 1-pixel line gadgets plus a title label so native panel children stay clickable. `ResizeDarkPanelChrome`, `DrawDarkPanelBorderLines`, and `SetPanelOwnerDraw` handle the dark tab/page border without a full-size overlay canvas.
+- `BeginThemeTab` creates a scrollable page. `TabSection` adds a heading and divider. The inner window forwards virtual list and theme requests through `ThemePageCallback`.
 - Plan UI: `ReadPlanEditor`, `RefreshPlanEditor`, `RefreshPlanList`, `SavePlanEditor`, `ResetSelectedPlan`.
 - Battery/settings UI: `ApplySettingsToGui`, `RefreshBatterySaverSummary`, `ScheduleBatterySettingsApply`, `ApplyPendingBatterySettings`, `SaveBatterySettingsFromGui`, `ResetBatteryStats`, `SaveSettingsFromGui`.
 - Dispatch: `HandleAction`, `HandleMenu`, `RunGui`.

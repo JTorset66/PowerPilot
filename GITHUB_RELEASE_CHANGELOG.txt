@@ -4,6 +4,26 @@ Keep this file as the copy/paste source for GitHub Releases. Add new releases at
 
 ---
 
+## PowerPilot v1.3.2612.32460
+
+### A better fit for restored windows
+
+- **Restore Down** now keeps sections side by side whenever they fit. Each group uses the space available after display scaling, zoom and scrollbars. On narrower windows, sections stack and tab names wrap.
+- **Overview → Zoom** adjusts the contents of all nine tabs from 80% to 200%. At 100%, PowerPilot follows your Windows display scaling. Resizing the window keeps your selected zoom.
+- **Screen saver mode** replaces **Blank & stay on**. Use **Screen saver settings** to choose any Windows screen saver, wait time and sign-in behavior. Choose Blank for a black screen. If you select None, the desktop stays visible.
+- With Screen saver mode enabled, PowerPilot keeps the display powered on its three plans, including while locked, on AC and battery. Sleep and lid settings still apply. Keeping the display powered can use more battery. The separate **Keep screen on** checkbox and its pointer nudges have been removed.
+
+### Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32460_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32460_Setup.exe` | `631e6aea9fce6bb6291084a5ef4f43b4f51a4540d4c3296b3b734eef83c9f934` |
+| `PowerPilot_V1.3.2612.32460.exe` | `111d3bee59f168a594bfa9ad6e36e42e20f7a3f6e15040cdcbb359148469f48a` |
+
+---
+
 ## PowerPilot v1.3.2612.32377
 
 ### Faster windows and more reliable power plans

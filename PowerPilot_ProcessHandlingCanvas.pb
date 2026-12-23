@@ -27,19 +27,19 @@ Procedure.i ProcessHandlingCanvasBaseTableWidth()
 EndProcedure
 
 Procedure.i ProcessHandlingCanvasHeaderHeight()
-  Protected value.i = UiScaledCoord(28, gUiScale)
+  Protected value.i = DesktopScaledY(28)
   If value < 24 : value = 24 : EndIf
   ProcedureReturn value
 EndProcedure
 
 Procedure.i ProcessHandlingCanvasRowHeight()
-  Protected value.i = UiScaledCoord(25, gUiScale)
+  Protected value.i = DesktopScaledY(25)
   If value < 22 : value = 22 : EndIf
   ProcedureReturn value
 EndProcedure
 
 Procedure.i ProcessHandlingCanvasScrollWidth()
-  Protected value.i = UiScaledCoord(10, gUiScale)
+  Protected value.i = DesktopScaledX(10)
   If value < 8 : value = 8 : EndIf
   ProcedureReturn value
 EndProcedure
@@ -55,7 +55,7 @@ Procedure.i ProcessHandlingCanvasVisibleRows()
   If IsGadget(#GadgetProcessHandlingList) = #False
     ProcedureReturn 1
   EndIf
-  ProcedureReturn ProcessHandlingCanvasVisibleRowsFor(GadgetHeight(#GadgetProcessHandlingList))
+  ProcedureReturn ProcessHandlingCanvasVisibleRowsFor(DesktopScaledY(GadgetHeight(#GadgetProcessHandlingList)))
 EndProcedure
 
 Procedure.i ProcessHandlingCanvasTableWidth(totalWidth.i, visibleRows.i)
@@ -115,7 +115,7 @@ Procedure ProcessHandlingCanvasDrawText(text$, x.i, y.i, width.i, height.i, colo
   Protected drawText$ = text$
   Protected textX.i
   Protected textY.i
-  Protected pad.i = UiScaledCoord(6, gUiScale)
+  Protected pad.i = DesktopScaledX(6)
   If width <= 0 Or height <= 0
     ProcedureReturn
   EndIf
@@ -138,7 +138,7 @@ Procedure ProcessHandlingCanvasDrawText(text$, x.i, y.i, width.i, height.i, colo
 EndProcedure
 
 Procedure ProcessHandlingCanvasDrawCheck(columnX.i, rowY.i, columnWidth.i, rowHeight.i, checked.i, ghosted.i)
-  Protected size.i = UiScaledCoord(13, gUiScale)
+  Protected size.i = DesktopScaledX(13)
   Protected left.i
   Protected top.i
   Protected fill.i
@@ -336,8 +336,8 @@ Procedure DrawProcessHandlingCanvas()
   dividerBack = gThemeBackColor
   lineColor = gThemeBorderColor
 
-  If gFontUi
-    DrawingFont(FontID(gFontUi))
+  If gFontShell
+    DrawingFont(FontID(gFontShell))
   EndIf
   DrawingMode(#PB_2DDrawing_Default)
   Box(0, 0, width, height, rowBack)
@@ -383,7 +383,7 @@ Procedure DrawProcessHandlingCanvas()
       name$ = gProcessHandlingRowName(displayRow)
       If pid < 0
         Box(0, y, tableWidth, rowHeight, dividerBack)
-        LineXY(UiScaledCoord(8, gUiScale), y + (rowHeight / 2), tableWidth - UiScaledCoord(8, gUiScale), y + (rowHeight / 2), lineColor)
+        LineXY(DesktopScaledX(8), y + (rowHeight / 2), tableWidth - DesktopScaledX(8), y + (rowHeight / 2), lineColor)
         ProcessHandlingCanvasDrawText("Other processes", 0, y, tableWidth, rowHeight, gThemeSubtleTextColor, 1)
       Else
         state = -1
@@ -452,7 +452,7 @@ Procedure DrawProcessHandlingCanvas()
     If thumbHeight < rowHeight : thumbHeight = rowHeight : EndIf
     If thumbHeight > trackHeight : thumbHeight = trackHeight : EndIf
     thumbY = headerHeight + ((trackHeight - thumbHeight) * gProcessHandlingScrollRow / maxScroll)
-    Box(width - scrollWidth + UiScaledCoord(3, gUiScale), thumbY, scrollWidth - UiScaledCoord(5, gUiScale), thumbHeight, gThemeSubtleTextColor)
+    Box(width - scrollWidth + DesktopScaledX(3), thumbY, scrollWidth - DesktopScaledX(5), thumbHeight, gThemeSubtleTextColor)
     LineXY(width - scrollWidth, headerHeight, width - scrollWidth, height - 1, lineColor)
   EndIf
 

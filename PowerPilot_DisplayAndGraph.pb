@@ -905,12 +905,6 @@ Procedure DrawBatteryGraph()
   EndIf
   right = width - UiDpiScaleX(14)
   bottom = height - UiDpiScaleY(36)
-  If gSettings\BatteryGraphShowMarkers = #False
-    top = UiDpiScaleY(42)
-  EndIf
-  plotTop = top + plotLineInset
-  plotBottom = bottom - plotLineInset
-  plotHeight = plotBottom - plotTop
   endTime = Date()
   If gBatteryGraphCount > 0 And gBatteryGraph(gBatteryGraphCount - 1)\Timestamp > endTime
     endTime = gBatteryGraph(gBatteryGraphCount - 1)\Timestamp
@@ -926,7 +920,45 @@ Procedure DrawBatteryGraph()
     labelHeight = TextHeight("100%")
     labelStackStep = labelHeight + UiDpiScaleY(6)
     legendY = UiDpiScaleY(8)
-    legendLineY = legendY + (labelHeight / 2)
+    ; Measure the legend in the actual DPI/zoom font. A narrow graph can
+    ; wrap markers to a second row without losing the plot or its labels.
+    Protected legendIndex.i, legendWidth.i, legendName$, legendSymbol$, legendColor.i
+    Protected lastTickRight.i = -1
+    DrawingMode(#PB_2DDrawing_Transparent)
+    legendX = UiDpiScaleX(12)
+    For legendIndex = 1 To 3
+      Select legendIndex
+        Case 1 : legendName$ = "Normal" : legendColor = RGB(0, 96, 190)
+        Case 2 : legendName$ = "Energy saver" : legendColor = RGB(0, 140, 72)
+        Case 3 : legendName$ = "Offline" : legendColor = RGB(245, 132, 0)
+      EndSelect
+      legendLineY = legendY + labelHeight/2
+      Box(legendX, legendLineY, UiDpiScaleX(22), UiDpiScaleY(2), legendColor)
+      legendX + UiDpiScaleX(28)
+      DrawText(legendX, legendY, legendName$, graphTextColor)
+      legendX + TextWidth(legendName$) + UiDpiScaleX(16)
+    Next
+    legendTextY = legendY
+    If gSettings\BatteryGraphShowMarkers
+      legendTextY + labelStackStep
+      legendX = UiDpiScaleX(12)
+      For legendIndex = 1 To 10
+        legendSymbol$ = Mid("ZHWSP!01EN",legendIndex,1)
+        legendName$ = StringField("Sleep|Hibernate|Wake|Shutdown|Start|Error|Offline|Online|Saver|Normal",legendIndex,"|")
+        legendWidth = TextWidth(legendSymbol$) + UiDpiScaleX(6) + TextWidth(legendName$)
+        If legendX+legendWidth > right
+          legendX = UiDpiScaleX(12)
+          legendTextY + labelStackStep
+        EndIf
+        DrawBatteryMarkerGlyph(legendX, legendTextY, legendSymbol$)
+        DrawText(legendX + TextWidth(legendSymbol$) + UiDpiScaleX(6), legendTextY, legendName$, graphTextColor)
+        legendX + legendWidth + UiDpiScaleX(16)
+      Next
+    EndIf
+    top = legendTextY + labelHeight + UiDpiScaleY(16)
+    plotTop = top + plotLineInset
+    plotBottom = bottom - plotLineInset
+    plotHeight = plotBottom - plotTop
     DrawingMode(#PB_2DDrawing_Default)
     ; Hour marks are computed from wall-clock hours so date labels stay stable
     ; as the gliding window moves.
@@ -965,80 +997,13 @@ Procedure DrawBatteryGraph()
     FrontColor(graphTextColor)
     DrawText(UiDpiScaleX(6), top - (labelHeight / 2), StrD(maxPercent, 0) + "%")
     DrawText(UiDpiScaleX(8), bottom - (labelHeight / 2), StrD(minPercent, 0) + "%")
-    FrontColor(RGB(0, 96, 190))
-    LineXY(left + UiDpiScaleX(78), legendLineY, left + UiDpiScaleX(108), legendLineY)
-    LineXY(left + UiDpiScaleX(78), legendLineY + UiDpiScaleY(1), left + UiDpiScaleX(108), legendLineY + UiDpiScaleY(1))
-    DrawText(left + UiDpiScaleX(114), legendY, "normal")
-    FrontColor(RGB(0, 140, 72))
-    LineXY(left + UiDpiScaleX(218), legendLineY, left + UiDpiScaleX(248), legendLineY)
-    LineXY(left + UiDpiScaleX(218), legendLineY + UiDpiScaleY(1), left + UiDpiScaleX(248), legendLineY + UiDpiScaleY(1))
-    DrawText(left + UiDpiScaleX(254), legendY, "Energy Saver")
-    FrontColor(RGB(245, 132, 0))
-    LineXY(left + UiDpiScaleX(398), legendLineY, left + UiDpiScaleX(428), legendLineY)
-    LineXY(left + UiDpiScaleX(398), legendLineY + UiDpiScaleY(1), left + UiDpiScaleX(428), legendLineY + UiDpiScaleY(1))
-    DrawText(left + UiDpiScaleX(434), legendY, "offline/discontinued")
-    If gSettings\BatteryGraphShowMarkers
-      FrontColor(RGB(112, 42, 42))
-      legendTextY = legendY + labelHeight + UiDpiScaleY(4)
-      legendX = left
-      DrawText(legendX, legendTextY, "Marks:")
-      legendX + TextWidth("Marks:") + UiDpiScaleX(8)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "Z")
-      legendX + TextWidth("Z") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "sleep")
-      legendX + TextWidth("sleep") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "H")
-      legendX + TextWidth("H") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "hib")
-      legendX + TextWidth("hib") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "W")
-      legendX + TextWidth("W") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "wake")
-      legendX + TextWidth("wake") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "S")
-      legendX + TextWidth("S") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "shut")
-      legendX + TextWidth("shut") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "P")
-      legendX + TextWidth("P") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "start")
-      legendX + TextWidth("start") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "!")
-      legendX + TextWidth("!") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "bad")
-      legendX + TextWidth("bad") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "0")
-      legendX + TextWidth("0") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "offline")
-      legendX + TextWidth("offline") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "1")
-      legendX + TextWidth("1") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "online")
-      legendX + TextWidth("online") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "E")
-      legendX + TextWidth("E") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "saver")
-      legendX + TextWidth("saver") + UiDpiScaleX(12)
-      DrawBatteryMarkerGlyph(legendX, legendTextY, "N")
-      legendX + TextWidth("N") + UiDpiScaleX(5)
-      FrontColor(RGB(112, 42, 42))
-      DrawText(legendX, legendTextY, "normal")
-    EndIf
     FrontColor(RGB(0, 0, 0))
     tick = firstHour
     While tick <= endTime
       x = left + ((tick - startTime) * xScale)
       If x >= left And x <= right
-        If graphWindowSeconds <= 86400 Or Val(FormatDate("%hh", tick)) % 4 = 0
+        If (graphWindowSeconds <= 86400 Or Val(FormatDate("%hh", tick)) % 4 = 0) And x - TextWidth("00")/2 > lastTickRight
+          lastTickRight = x + TextWidth("00")/2 + UiDpiScaleX(6)
           label$ = FormatDate("%hh", tick)
           If FormatDate("%hh", tick) = "00"
             FrontColor(graphTextColor)

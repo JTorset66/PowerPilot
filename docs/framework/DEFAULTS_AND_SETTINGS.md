@@ -9,8 +9,8 @@ PowerPilot loads defaults first, then overlays `%APPDATA%\PowerPilot\settings.in
 | Start with Windows | On |
 | Use PowerPilot plans | On |
 | Keep settings on reinstall | Off |
-| Keep screen on | Off |
-| Blank & stay on | Off until selected. Local recovery state in blank-screen.ini |
+| Zoom | 100% of Windows display scaling |
+| Screen saver mode | Off until selected. Local recovery state in blank-screen.ini |
 | Throttle background | On |
 | Deep idle saver | On |
 | Energy Saver mode | Follow Windows |

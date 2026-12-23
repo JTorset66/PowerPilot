@@ -40,8 +40,8 @@ Most users can leave these defaults enabled:
 
 - `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
 - `Keep settings`
-- `Keep screen on`: asks Windows to keep the display awake while checked and nudges shortly before the current display timeout, without changing brightness.
-- `Blank & stay on` uses the Windows Blank screen saver and keeps the display powered on PowerPilot plans, even when locked. The existing screen saver delay and sign-in requirement stay in effect. Clearing the box restores the previous settings. Sleep still applies.
+- **Screen saver mode** keeps the display powered on PowerPilot plans, even when locked. Open **Screen saver settings** to select any Windows saver, wait time and sign-in options. Choose Blank for a black screen. Clearing the box restores the prior display timers. Sleep still applies.
+- **Zoom** on Overview sets a saved size for all tabs, relative to Windows display scaling. Narrow windows wrap the tab strip and stack sections. Wider windows provide extra room for graphs, logs and controls.
 - `Show tips`
 - `Theme`: Windows, Light, or Dark.
 
