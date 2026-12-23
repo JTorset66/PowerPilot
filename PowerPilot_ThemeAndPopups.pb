@@ -169,6 +169,13 @@ Procedure.i StoreUiChildLayoutCallback(hwnd.i, lParam.i)
     gUiLayout()\Hwnd = hwnd
     gUiLayout()\Gadget = GetDlgCtrlID_(hwnd)
     gUiLayout()\Parent = parent
+    ; Zero is the shared window chrome. Pages are numbered from one.
+    ForEach gThemePageContainers()
+      If GadgetID(gThemePageContainers()) = hwnd Or IsChild_(GadgetID(gThemePageContainers()), hwnd)
+        gUiLayout()\Page = ListIndex(gThemePageContainers()) + 1
+        Break
+      EndIf
+    Next
     gUiLayout()\X = pt\x
     gUiLayout()\Y = pt\y
     gUiLayout()\Width = rc\right - rc\left
@@ -180,6 +187,9 @@ EndProcedure
 Procedure StoreUiBaseLayout()
   Protected rc.RECT
   ClearList(gUiLayout())
+  gLayoutWidth = 0
+  gLayoutHeight = 0
+  gThemeInitialized = #False
   If IsWindow(#WindowMain)
     If GetClientRect_(WindowID(#WindowMain), @rc)
       gUiBaseClientWidth = rc\right - rc\left
@@ -750,9 +760,11 @@ Procedure DrawThemeFrame(*frame.ThemeFrameLayout)
   DrawFrameLine(*frame\Bottom, border)
 EndProcedure
 
-Procedure DrawThemeFrames()
+Procedure DrawThemeFrames(page.i = 0)
   ForEach gThemeFrames()
-    DrawThemeFrame(@gThemeFrames())
+    If page = 0 Or gThemeFrames()\Page = page
+      DrawThemeFrame(@gThemeFrames())
+    EndIf
   Next
 EndProcedure
 
@@ -764,7 +776,7 @@ Procedure SendThemeFramesToBack()
 EndProcedure
 
 Procedure DrawThemeSurfaces(drawGraph.i = #True)
-  If drawGraph And IsGadget(#GadgetBatteryGraph)
+  If drawGraph And BatteryGraphTabVisible() And IsGadget(#GadgetBatteryGraph)
     DrawBatteryGraph()
   EndIf
   DrawThemeFrames()
@@ -796,6 +808,7 @@ Procedure.i ThemedFrameGadget(x.i, y.i, width.i, height.i, title$)
   If IsGadget(titleGadget)
     AddElement(gThemeFrames())
     gThemeFrames()\Gadget = titleGadget
+    gThemeFrames()\Page = ListSize(gThemePageContainers())
     gThemeFrames()\TitleGadget = titleGadget
     gThemeFrames()\TopLeft = CanvasGadget(#PB_Any, x, lineY, 6, 1)
     gThemeFrames()\TopRight = CanvasGadget(#PB_Any, x + 8 + titleWidth, lineY, width - titleWidth - 8, 1)
@@ -1223,11 +1236,30 @@ Procedure SubclassThemePage(hwnd.i)
   EndIf
 EndProcedure
 
+Structure LogDisplayRequest
+  header.NMHDR
+  item.LVITEM
+EndStructure
+
 Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
   Protected rc.RECT
   Protected key$ = Str(hwnd)
   Protected oldProc.i
+  Protected *request.LogDisplayRequest
   Select message
+    Case #WM_NOTIFY
+      *request = lParam
+      If *request And *request\header\code = #LVN_GETDISPINFO And IsGadget(#GadgetBatteryLogPreview) And *request\header\hwndFrom = GadgetID(#GadgetBatteryLogPreview)
+        If (*request\item\mask & #LVIF_TEXT) And *request\item\pszText And *request\item\cchTextMax > 0
+          If *request\item\iItem >= 0 And *request\item\iItem < gLogPageCount And *request\item\iSubItem >= 0 And *request\item\iSubItem < #BatteryLogVisibleColumns
+            lstrcpyn_(*request\item\pszText, gLogCells(*request\item\iItem, *request\item\iSubItem), *request\item\cchTextMax)
+          Else
+            PokeW(*request\item\pszText, 0)
+          EndIf
+        EndIf
+        ProcedureReturn 0
+      EndIf
+
     Case #WM_ERASEBKGND
       If gThemeDarkActive And gThemeBackBrush
         GetClientRect_(hwnd, @rc)
@@ -1280,6 +1312,7 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   EndIf
 
   gThemeDarkActive = dark
+  gThemeInitialized = #True
   If dark
     gThemeBackColor = RGB(32, 32, 32)
     gThemeFieldBackColor = RGB(43, 43, 43)
@@ -1470,6 +1503,9 @@ EndProcedure
 
 Procedure ApplyMainWindowLayoutScale()
   Protected rc.RECT
+  Protected changed.i, page.i
+  Protected dpiX.i = DesktopScaledX(100), dpiY.i = DesktopScaledY(100)
+  Protected updateFonts.i
   Protected width.i
   Protected height.i
   Protected shellScaleX.d
@@ -1496,6 +1532,20 @@ Procedure ApplyMainWindowLayoutScale()
   If width <= 0 Or height <= 0
     ProcedureReturn
   EndIf
+  ; Resize the selected page now. Each other page catches up once on entry.
+  page = GetGadgetState(#GadgetPanel) + 1
+  changed = Bool(width <> gLayoutWidth Or height <> gLayoutHeight Or dpiX <> gLayoutDpiX Or dpiY <> gLayoutDpiY)
+  If changed
+    Dim gPageLaidOut.i(ListSize(gThemePageContainers()))
+  ElseIf page >= 0 And page <= ArraySize(gPageLaidOut()) And gPageLaidOut(page)
+    ProcedureReturn
+  EndIf
+  If page > 0 And page <= ArraySize(gPageLaidOut()) : gPageLaidOut(page) = #True : EndIf
+  updateFonts = Bool(gLayoutWidth = 0 Or dpiX <> gLayoutDpiX Or dpiY <> gLayoutDpiY)
+  gLayoutWidth = width
+  gLayoutHeight = height
+  gLayoutDpiX = dpiX
+  gLayoutDpiY = dpiY
   If gUiBaseClientWidth <= 0 : gUiBaseClientWidth = DesktopScaledX(#MainWindowBaseWidth) : EndIf
   If gUiBaseClientHeight <= 0 : gUiBaseClientHeight = DesktopScaledY(#MainWindowBaseHeight) : EndIf
   shellScaleX = width / gUiBaseClientWidth
@@ -1508,8 +1558,10 @@ Procedure ApplyMainWindowLayoutScale()
   If contentScaleY < fontScale : fontScale = contentScaleY : EndIf
   gUiScale = fontScale
   fontSize = ClampInt(Round(#UiFontBaseSize * fontScale, #PB_Round_Nearest), #UiFontMinSize, #UiFontMaxSize)
+  If gUiFontSize <> fontSize : updateFonts = #True : EndIf
   EnsureUiFonts(fontSize)
   ForEach gUiLayout()
+    If gUiLayout()\Page <> page And (gUiLayout()\Page <> 0 Or Not changed) : Continue : EndIf
     If IsWindow_(gUiLayout()\Hwnd)
       gadgetScaleX = contentScaleX
       gadgetScaleY = contentScaleY
@@ -1517,12 +1569,12 @@ Procedure ApplyMainWindowLayoutScale()
         gadgetScaleX = shellScaleX
         gadgetScaleY = shellScaleY
       EndIf
-      SetWindowPos_(gUiLayout()\Hwnd, 0, UiScaledCoord(gUiLayout()\X, gadgetScaleX), UiScaledCoord(gUiLayout()\Y, gadgetScaleY), UiScaledCoord(gUiLayout()\Width, gadgetScaleX), UiScaledCoord(gUiLayout()\Height, gadgetScaleY), #SWP_NOZORDER | #SWP_NOACTIVATE)
+      SetWindowPos_(gUiLayout()\Hwnd, 0, UiScaledCoord(gUiLayout()\X, gadgetScaleX), UiScaledCoord(gUiLayout()\Y, gadgetScaleY), UiScaledCoord(gUiLayout()\Width, gadgetScaleX), UiScaledCoord(gUiLayout()\Height, gadgetScaleY), #SWP_NOZORDER | #SWP_NOACTIVATE | #SWP_NOREDRAW)
     EndIf
   Next
-  ApplyUiFontsToLayout()
+  If updateFonts : ApplyUiFontsToLayout() : EndIf
   SetDarkPanelChromeVisible(gThemeDarkActive)
-  DrawThemeFrames()
+  DrawThemeFrames(page)
   SendThemeFramesToBack()
   DrawDarkTabBar()
   DrawDarkPanelBorderLines()
@@ -1531,9 +1583,11 @@ Procedure ApplyMainWindowLayoutScale()
   LayoutBatteryCompareWindow()
   LayoutThemedNoticeWindow()
   LayoutProcessHandlingWindow()
-  If IsGadget(#GadgetBatteryGraph)
+  If changed And BatteryGraphTabVisible() And IsGadget(#GadgetBatteryGraph)
     DrawBatteryGraph()
   EndIf
+  ; Repaint the final positions together, including the native controls.
+  RedrawWindow_(WindowID(#WindowMain), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_FRAME | #RDW_ALLCHILDREN)
 EndProcedure
 
 ; Minimal x64 CPUID wrapper. RBX is preserved because it is nonvolatile on

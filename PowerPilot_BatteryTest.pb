@@ -769,6 +769,9 @@ Procedure.i BatteryCompareBrightnessStillHeld(force.i = #False, context$ = "")
     If context$ <> ""
       reason$ + " during " + context$
     EndIf
+    ; Restoring the plan must not overwrite the brightness just selected.
+    gBatteryCompareHeldBrightness = -1
+    gBatteryCompareRestoreBrightnessAfterPlanWorker = #False
     AbortBatteryCompareTest(reason$)
     ProcedureReturn #False
   EndIf
@@ -794,10 +797,11 @@ Procedure HoldBatteryCompareDisplay(hold.i)
   Else
     gBatteryCompareLastDisplayNudge = 0
     gBatteryCompareDisplayNudgeInterval = 0
-    If gSettings\KeepScreenAwake
+    If gSettings\KeepScreenAwake And Not gBlankScreen
       gScreenAwakeActive = #False
       ApplyScreenAwakeRuntime(#False)
     Else
+      gScreenAwakeActive = #False
       SetPowerPilotExecutionState(#ES_CONTINUOUS)
     EndIf
   EndIf
@@ -854,6 +858,7 @@ Procedure RestoreBatteryComparePlanMode()
       restoreAfterWorker = Bool(gBatteryCompareHeldBrightness >= 0 And gBatteryCompareHeldBrightness <= 100)
       gBatteryCompareRestoreBrightnessAfterPlanWorker = restoreAfterWorker
       gPlanFollowRequestedUse = Bool(gBatteryCompareOriginalUsePlans)
+      gBatteryCompareRestoreModePending = #True
       gPlanFollowApplyPending = #True
       SetPlanFollowBusy(#True, "Restoring")
       If IsGadget(#GadgetUsePowerPilotPlans)
@@ -884,6 +889,7 @@ Procedure ResetBatteryCompareState()
   EndIf
   HoldBatteryCompareDisplay(#False)
   gBatteryCompareStage = #BatteryCompareInactive
+  gBatteryComparePlanGuid$ = ""
   gBatteryCompareStageStart = 0
   gBatteryCompareStageEnd = 0
   gBatteryCompareLastRefresh = 0
@@ -974,8 +980,32 @@ Procedure CompleteBatteryCompareTest()
   RefreshBatteryTestDisplay()
 EndProcedure
 
+; A successful command is insufficient if Windows kept the previous plan.
+; Record the actual GUID so an outside switch cannot invalidate a measurement.
+Procedure.i SwitchBatteryComparePlan(useManaged.i)
+  Protected name$
+  Protected previousMode.i = gSettings\UsePowerPilotPlans
+  gSettings\UsePowerPilotPlans = useManaged
+  If Not ApplyPlanFollowSettingOnce()
+    gSettings\UsePowerPilotPlans = previousMode
+    ProcedureReturn #False
+  EndIf
+  gBatteryComparePlanGuid$ = GetActiveSchemeGuid()
+  If gBatteryComparePlanGuid$ = "" : ProcedureReturn #False : EndIf
+  name$ = GetSchemeNameByGuid(gBatteryComparePlanGuid$, #True)
+  If name$ = "" : ProcedureReturn #False : EndIf
+  If useManaged
+    ProcedureReturn Bool(PlanIndexByName(name$) >= 0)
+  EndIf
+  ProcedureReturn Bool(Not IsManagedPlanName(name$))
+EndProcedure
+
 Procedure UpdateBatteryCompareTest()
   If gBatteryCompareStage = #BatteryCompareInactive Or gBatteryCompareStage = #BatteryCompareComplete
+    ProcedureReturn
+  EndIf
+  If gBatteryComparePlanGuid$ = "" Or GetActiveSchemeGuid() <> gBatteryComparePlanGuid$
+    AbortBatteryCompareTest("active power plan changed")
     ProcedureReturn
   EndIf
   If BatteryCompareBrightnessStillHeld(#False, BatteryCompareStageName(gBatteryCompareStage)) = #False
@@ -995,8 +1025,12 @@ Procedure UpdateBatteryCompareTest()
     ProcedureReturn
   EndIf
   RefreshBatteryCompareSample(#True)
-  If gBattery\Valid = #False
-    RefreshBatteryCompareWindow()
+  If Not gBattery\Valid Or BatteryTestCurrentMWh() <= 0
+    AbortBatteryCompareTest("battery capacity unavailable")
+    ProcedureReturn
+  EndIf
+  If gBattery\Connected Or gBattery\Charging Or Not gBattery\DisconnectedBattery
+    AbortBatteryCompareTest("plugged in")
     ProcedureReturn
   EndIf
   If BatteryCompareBrightnessStillHeld(#True, BatteryCompareStageName(gBatteryCompareStage)) = #False
@@ -1011,11 +1045,13 @@ Procedure UpdateBatteryCompareTest()
       BeginBatteryCompareStage(#BatteryCompareStandardMeasure, BatteryCompareMeasureSeconds())
     Case #BatteryCompareStandardMeasure
       gBatteryCompareStandardEndMWh = BatteryTestCurrentMWh()
-      gBatteryCompareStandardSeconds = gBatteryCompareStageEnd - gBatteryCompareStageStart
+      gBatteryCompareStandardSeconds = Date() - gBatteryCompareStageStart
       WriteBatteryTestRow("plan comparison standard cycle used " + StrD(gBatteryCompareStandardStartMWh - gBatteryCompareStandardEndMWh, 0) + " mWh", #True)
-      gSettings\UsePowerPilotPlans = #True
-      SaveSettings()
-      ApplyPlanFollowSettingOnce()
+      If Not SwitchBatteryComparePlan(#True)
+        AbortBatteryCompareTest("could not activate a PowerPilot plan")
+        ProcedureReturn
+      EndIf
+      If IsGadget(#GadgetUsePowerPilotPlans) : SetGadgetState(#GadgetUsePowerPilotPlans, #True) : EndIf
       If RestoreBatteryCompareHeldBrightness()
         WriteBatteryTestRow("plan comparison restored brightness to " + Str(gBatteryCompareHeldBrightness) + "% after PowerPilot activation", #True)
       EndIf
@@ -1029,13 +1065,17 @@ Procedure UpdateBatteryCompareTest()
       BeginBatteryCompareStage(#BatteryComparePowerPilotMeasure, BatteryCompareMeasureSeconds())
     Case #BatteryComparePowerPilotMeasure
       gBatteryComparePowerPilotEndMWh = BatteryTestCurrentMWh()
-      gBatteryComparePowerPilotSeconds = gBatteryCompareStageEnd - gBatteryCompareStageStart
+      gBatteryComparePowerPilotSeconds = Date() - gBatteryCompareStageStart
       WriteBatteryTestRow("plan comparison powerpilot cycle used " + StrD(gBatteryComparePowerPilotStartMWh - gBatteryComparePowerPilotEndMWh, 0) + " mWh", #True)
       CompleteBatteryCompareTest()
   EndSelect
 EndProcedure
 
 Procedure StartBatteryCompareTest()
+  If gPlanFollowBusy Or gPlanFollowWorker Or gPlanFollowApplyPending
+    ShowThemedInfo("Wait for the power plan switch to finish before starting a comparison.")
+    ProcedureReturn
+  EndIf
   If gBatteryTestActive
     ShowThemedInfo("End the current battery test before starting another one.")
     ProcedureReturn
@@ -1065,11 +1105,14 @@ Procedure StartBatteryCompareTest()
   gBatteryCompareHeldBrightness = CurrentScreenBrightnessForPlanActivation()
   gBatteryCompareRestoreBrightnessAfterPlanWorker = #False
   gBatteryCompareResultText$ = ""
+  ; Make the normal abort and restore path available even on the first switch.
+  gBatteryCompareStage = #BatteryCompareStandardIdle
   ShowBatteryCompareWindow()
   HoldBatteryCompareDisplay(#True)
-  gSettings\UsePowerPilotPlans = #False
-  SaveSettings()
-  ApplyPlanFollowSettingOnce()
+  If Not SwitchBatteryComparePlan(#False)
+    AbortBatteryCompareTest("could not activate a standard Windows plan")
+    ProcedureReturn
+  EndIf
   If RestoreBatteryCompareHeldBrightness()
     WriteBatteryTestRow("plan comparison holding brightness at " + Str(gBatteryCompareHeldBrightness) + "%", #True)
   Else

@@ -70,7 +70,7 @@ git diff --stat
 
 - Push `main`.
 - Push the version tag.
-- Confirm the GitHub Actions workflow completes successfully on the self-hosted Windows runner.
+- Keep the GitHub Actions workflow manual. For local releases, verify the local build and test results and confirm that pushing the branch and tag started no automatic runs.
 - Verify the release assets include the expected `.exe` files and `.sha256` files.
 - Publish or attach the versioned app EXE, setup EXE, and matching `.sha256` files.
 - Confirm the installer and published executables have valid signatures when signing is enabled.

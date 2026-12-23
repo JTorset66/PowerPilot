@@ -1,5 +1,7 @@
 # PowerPilot
 
+[Download PowerPilot v1.3.2612.32377 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.32377) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
+
 PowerPilot is a Windows x64 tray app for three things:
 
 - keeping three local Windows power plans named `PowerPilot Maximum`, `PowerPilot Balanced`, and `PowerPilot Battery`
@@ -128,6 +130,7 @@ Log settings:
 
 - `Log samples` turns battery sample logging on or off.
 - `Log every` controls how often a saved battery row is written and is active only when `Log samples` is checked.
+- At 100% on AC with no power flowing into or out of the battery, repeated charging-flag changes follow the usual logging interval. Live readings, reconnects, battery tests and manual samples remain available.
 - `Read every` controls how often detailed battery data is refreshed while the window is open. The default is 60 seconds. Cheap Windows power-status checks catch plug/charge changes between detailed reads, and tray mode backs off to about 5 minutes to reduce background wakeups.
 - `Empty at` is the battery percent treated as empty for PowerPilot estimates. It can be 0%; Windows low and critical battery behavior is on the Battery Saver tab.
 - `Full at` is the percent treated as full for graph, charging target, and full-run estimates.
@@ -153,9 +156,9 @@ Log columns:
 
 During vendor battery calibration, Windows can report plugged in and discharging at the same time. PowerPilot treats that as active battery use while still showing that external power is present.
 
-Copy buttons:
+The log opens at the newest entries and shows up to 100 rows per page. Use `Older` and `Newer` to page through the seven-day history, or `Oldest` and `Latest` to jump to either end. Use `Latest` to resume following new samples after browsing earlier pages.
 
-- `Copy rows` copies selected visible rows. If no row is selected, it copies the newest visible row.
+- `Copy rows` copies selected rows from the current page. If no row is selected, it copies the newest row on that page.
 - `Copy CSV` copies the full retained CSV log.
 
 ### Battery Stats
@@ -296,7 +299,9 @@ PowerPilot does not install a Windows service or separate helper executable. Som
 
 These helpers are local Windows processes. They do not send telemetry or create a background service.
 
-The uninstaller removes installed files, the Windows startup entry, PowerPilot-owned plans, and old prototype `Codex *` plans.
+The uninstaller removes installed files, the Windows startup entry, and plans matching the three PowerPilot names or known legacy PowerPilot and Codex names. A shared prefix alone does not qualify a plan for removal. Avoid giving a personal plan exactly the same name as a managed plan.
+
+See the [logic review](docs/LOGIC_REVIEW.md) for the local checks covering plan switching, battery comparisons, display timers and automatic throttling.
 
 ## Command-Line Build
 

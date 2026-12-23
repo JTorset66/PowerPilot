@@ -407,7 +407,7 @@ Procedure DrawProcessHandlingCanvas()
         EndIf
         key$ = Str(pid)
         userSlow = Bool(FindMapElement(gProcessEcoThrottleUserPids(), key$))
-        autoSlow = Bool(FindMapElement(gHighCpuAutoThrottlePids(), key$))
+        autoSlow = Bool(FindMapElement(gAutoThrottlePids(), key$))
         otherSlow = Bool(state = 1 And userSlow = #False And autoSlow = #False)
         userGhost = Bool(ProcessHandlingSlowGhosted(pid, state) And userSlow = #False)
         kept = Bool(FindMapElement(gProcessEcoThrottleOptOutPids(), Str(pid)))

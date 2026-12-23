@@ -12,6 +12,8 @@ Read it before changing `PowerPilot_V1.3.pb`, especially graph, logging, install
 
 ## UI Responsiveness
 
+- Exercise the log with thousands of rows. Even a virtual list can receive a request for every cell. Limit the Windows list to one page, read appended bytes on demand, and skip hidden tabs.
+- Run `tests\gui-refresh-regression.ps1` for simulated samples. Add `-LiveBattery` on a laptop to include actual battery and brightness read times. Test a visible window separately for scrolling and paint delays.
 - Display-only controls must not use heavy settings handlers.
 - A graph-only checkbox or combo should save only its own display state, update the relevant title/control if needed, and redraw the graph.
 - Do not force `RefreshBattery(#True)`, `ApplySettingsToGui()`, or log-preview refreshes for visual-only graph changes.
@@ -89,3 +91,5 @@ Read it before changing `PowerPilot_V1.3.pb`, especially graph, logging, install
 - Use hidden plan settings to create the performance/battery differences instead of changing the plan personality away from Balanced.
 - Prefer `PowerSetActiveScheme` for activation and keep `powercfg /SETACTIVE` only as fallback.
 - Installer refresh should reapply the full current plan policy to existing PowerPilot plans without deleting their GUIDs.
+- Verify the active Windows GUID after switching plans. Remember that “Recommended” contains “eco” when interpreting a plan name without a Windows power mode.
+- Use `tests/logic-regression.ps1` to exercise plan cleanup, comparison failures, display timer restoration and process throttling with simulated Windows operations.

@@ -2,7 +2,26 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build: `v1.3.2612.31462`.
+Current release build **v1.3.2612.32377**.
+
+## Faster windows and more reliable power plans
+
+PowerPilot v1.3.2612.32377 improves responsiveness when opening the tray window, resizing tabs, browsing a long battery log and viewing running processes.
+
+- Ordinary plan switches reuse installed plans. PowerPilot checks which plan Windows actually activated and reports a failed switch.
+- On systems without a Windows power mode reading, “Balanced (Recommended)” now selects Balanced. The letters “eco” inside another word no longer select Battery.
+- Plan comparisons stop if the active plan changes or a switch fails. A manual brightness change is preserved, and temporary comparison settings leave the saved plan preference intact.
+- **Keep off** applies to both automatic process controls. Bringing an automatically slowed process to the foreground releases PowerPilot’s automatic control.
+- Cleanup checks for an active standard plan and matches only known current and legacy plan names. Avoid giving a personal plan exactly the same name as a managed plan.
+
+## Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32377_Setup.exe` to install or upgrade. The standalone executable and SHA-256 checksum files are included. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32377_Setup.exe` | `baf77bc463e9c71d64a2b2e414dfde4d0611ce979ed9c9aa49f6fa4b55b79898` |
+| `PowerPilot_V1.3.2612.32377.exe` | `667ff1e4b4a26dac7330d3cd5a37558e076ca69c95d10ca41103b71f06de0263` |
 
 ## Blank & stay on
 
@@ -14,15 +33,6 @@ Choose **Overview → Blank & stay on** to use the Windows Blank screen saver wh
 - Setup now waits for the previous tray app to close before starting the new version.
 
 Sleep and lid settings still apply. A powered display uses more battery than a switched-off display.
-
-## Windows x64 downloads
-
-Use `PowerPilot_V1.3.2612.31462_Setup.exe` for installation or upgrade. The standalone executable and SHA-256 files are also included. Both executables are unsigned.
-
-| File | SHA-256 |
-| --- | --- |
-| `PowerPilot_V1.3.2612.31462_Setup.exe` | `293636df0680d2f9a74dce05d23556076e92bb1f2698471e392943d2951a0b43` |
-| `PowerPilot_V1.3.2612.31462.exe` | `3e103b9ac28577a016814c8fa7fcd15a12940a09205912955d680f82a1cfb051` |
 
 ## Highlights
 

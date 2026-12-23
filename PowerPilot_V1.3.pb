@@ -25,7 +25,7 @@ EnableExplicit
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.3.2612.31462"
+#AppVersion$         = "1.3.2612.32377"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
@@ -33,10 +33,8 @@ EnableExplicit
 #SettingsVersion     = 35
 #TrayTooltip$        = #AppFullName$
 
-; PowerPilot owns exactly three Windows plans. The old "Codex" prefix is kept
-; only so cleanup code can remove prototype plans from earlier builds.
-#PlanPrefixNew$ = "PowerPilot "
-#PlanPrefixOld$ = "Codex "
+; PowerPilot owns three current plans. Cleanup also recognizes the exact
+; legacy names in IsManagedPlanName.
 #PlanFull$      = "PowerPilot Maximum"
 #PlanBalanced$  = "PowerPilot Balanced"
 #PlanBattery$   = "PowerPilot Battery"
@@ -252,7 +250,9 @@ EnableExplicit
 #PowerPilotUseAverageMinMinutes = 1
 #PowerPilotUseAverageMaxMinutes = 60
 #PowerPilotUseMaxPoints = 4096
+#TabPowerPilotLog = 3
 #TabBatteryGraph = 4
+#TabBatteryStats = 5
 #TabBatteryTest = 7
 
 #BatteryPhaseUnknown = 0
@@ -329,6 +329,7 @@ EnableExplicit
 #DisplayStateOn = 1
 #DisplayStateDimmed = 2
 #BatteryLogVisibleColumns = 10
+#BatteryLogPageSize = 100
 
 #BatteryIoctlQueryTag = $294040
 #BatteryIoctlQueryInformation = $294044
@@ -490,6 +491,11 @@ Enumeration 200
   #GadgetBatteryLogCopyRow
   #GadgetBatteryLogCopyAll
   #GadgetBatteryLogPreview
+  #GadgetLogOldest
+  #GadgetLogOlder
+  #GadgetLogNewer
+  #GadgetLogLatest
+  #GadgetLogRange
   #GadgetBatterySessionSummary
   #GadgetBatteryDailySummary
   #GadgetBatteryOffLossSummary
@@ -934,9 +940,9 @@ Structure BatteryStatus
   Rate.l
 EndStructure
 
-; PROCESSENTRY32 layout for Toolhelp snapshots. PowerPilot uses this to find
-; older versioned app executables without relying on external taskkill behavior.
-Structure PowerPilotProcessEntry32
+; Match the native pointer alignment in PROCESSENTRY32W. A packed structure
+; makes Process32First fail and forces each process sample through PowerShell.
+Structure PowerPilotProcessEntry32 Align #PB_Structure_AlignC
   dwSize.l
   cntUsage.l
   th32ProcessID.l
@@ -953,6 +959,7 @@ Structure UiChildLayout
   Hwnd.i
   Gadget.i
   Parent.i
+  Page.i
   X.i
   Y.i
   Width.i
@@ -961,6 +968,7 @@ EndStructure
 
 Structure ThemeFrameLayout
   Gadget.i
+  Page.i
   TitleGadget.i
   TopLeft.i
   TopRight.i
@@ -1041,6 +1049,10 @@ Global gUiFontSize.i
 Global gUiScale.d = 1.0
 Global gUiBaseClientWidth.i
 Global gUiBaseClientHeight.i
+Global gLayoutWidth.i, gLayoutHeight.i, gLayoutDpiX.i, gLayoutDpiY.i
+Global Dim gPageLaidOut.i(0)
+Global gSizingMainWindow.i
+Global gThemeInitialized.i
 Global gThemeDarkActive.i
 Global gThemeBackBrush.i
 Global gThemeFieldBackBrush.i
@@ -1095,7 +1107,13 @@ Global gHighCpuThrottleSampling.i
 Global gHighCpuThrottleStartTick.q
 Global gHighCpuThrottleLastScan.q
 Global NewList gHighCpuThrottleStartSamples.ProcessHandlingSample()
-Global NewMap gHighCpuAutoThrottlePids.i()
+#AutoMaintenance = 1
+#AutoHighCpu = 2
+Structure AutoThrottle
+  Started.q
+  Reasons.i
+EndStructure
+Global NewMap gAutoThrottlePids.AutoThrottle()
 Global NewMap gProcessEcoThrottleUserPids.i()
 Global NewMap gProcessEcoThrottleOptOutPids.i()
 Global gProcessHandlingScanning.i
@@ -1126,6 +1144,14 @@ Global gProcessEcoWorkerLaunchFailed.i
 ; during normal periodic refresh.
 Global gBattery.BatteryTelemetry
 Global gLastBatteryRefresh.q
+Global gBatteryLogNextPrune.q
+Global gLogPreviewBytes.q = -1
+Global gLogPreviewCount.i
+Global gLogPreviewEvents.i
+Global gLogPageStart.i
+Global gLogPageCount.i
+Global Dim gLogCells.s(#BatteryLogPageSize - 1, #BatteryLogVisibleColumns - 1)
+Global Dim gLogPreviewLines.s(1023)
 Global gLastBatteryLogTime.q
 Global gBatteryLastSampleTime.q
 Global gBatteryLastSamplePercent.d
@@ -1178,6 +1204,7 @@ Global gBatteryCompareStage.i
 Global gBatteryCompareStageStart.q
 Global gBatteryCompareStageEnd.q
 Global gBatteryCompareOriginalUsePlans.i
+Global gBatteryComparePlanGuid$
 Global gBatteryCompareStandardStartMWh.d
 Global gBatteryCompareStandardEndMWh.d
 Global gBatteryComparePowerPilotStartMWh.d
@@ -1194,6 +1221,7 @@ Global gBatteryCompareStandardBrightness.i = -1
 Global gBatteryComparePowerPilotBrightness.i = -1
 Global gBatteryCompareHeldBrightness.i = -1
 Global gBatteryCompareRestoreBrightnessAfterPlanWorker.i
+Global gBatteryCompareRestoreModePending.i
 Global gBatteryCompareStandardWatts.d
 Global gBatteryComparePowerPilotWatts.d
 Global gBatteryCompareResultText$
@@ -1269,13 +1297,15 @@ Declare SaveSettingsFromGui()
 Declare SaveSettings()
 Declare.i CaptureBatteryLogColumnWidths(saveIfChanged.i = #False)
 Declare ApplyBatteryLogColumnWidths()
-Declare RefreshBattery(force.i = #False, forceLog.i = #False)
+Declare RefreshBattery(force.i = #False, forceLog.i = #False, powerChange.i = #False)
 Declare RefreshBatteryDisplay()
 Declare UpdateDependentSettingControls()
 Declare DrawBatteryGraph()
 Declare RefreshPowerPilotDrawDisplay()
 Declare RefreshPowerUseDetails()
 Declare RefreshBatteryLogPreview()
+Declare.s FormatBatteryLogLine(line$)
+Declare ShowLogPage(first.i, latest.i)
 Declare RefreshBatteryTest()
 Declare RefreshBatteryTestDisplay()
 Declare.s GetActiveSchemeGuid()
@@ -1367,7 +1397,7 @@ Declare RefreshBatteryAnalysisNow()
 Declare RefreshBatteryAnalysisSummary()
 Declare DrawBatteryGraph()
 Declare RefreshBatteryStatsSummary()
-Declare PruneBatteryLog()
+Declare PruneBatteryLog(force.i = #False)
 Declare HidePlanListNativeHeader()
 Declare ApplyToolTips()
 Declare SetGadgetTextIfChanged(gadget.i, text$)
@@ -1692,8 +1722,9 @@ EndProcedure
 ; Return -1 for unknown names so callers can fall back to Balanced.
 Procedure.i PlanIndexByName(planName$)
   Protected i.i
+  If planName$ = "" : ProcedureReturn -1 : EndIf
   For i = 0 To 2
-    If gPlans(i)\Name = planName$
+    If LCase(gPlans(i)\Name) = LCase(planName$)
       ProcedureReturn i
     EndIf
   Next
@@ -1703,8 +1734,9 @@ EndProcedure
 ; Persisted plan selection is normalized because old or hand-edited settings can
 ; refer to plans that no longer exist in the fixed three-plan model.
 Procedure.s NormalizePlanName(planName$)
-  If PlanIndexByName(planName$) >= 0
-    ProcedureReturn planName$
+  Protected index.i = PlanIndexByName(planName$)
+  If index >= 0
+    ProcedureReturn gPlans(index)\Name
   EndIf
   ProcedureReturn #PlanBalanced$
 EndProcedure
@@ -1712,7 +1744,18 @@ EndProcedure
 ; PowerPilot cleans both current and prototype-owned plans, but never arbitrary
 ; user-created Windows plans.
 Procedure.i IsManagedPlanName(planName$)
-  ProcedureReturn Bool(planName$ = #AppName$ Or Left(planName$, Len(#PlanPrefixNew$)) = #PlanPrefixNew$ Or Left(planName$, Len(#PlanPrefixOld$)) = #PlanPrefixOld$)
+  If PlanIndexByName(planName$) >= 0 : ProcedureReturn #True : EndIf
+  Select LCase(planName$)
+    Case "powerpilot", "powerpilot battery saver", "powerpilot plugged in", "powerpilot full power"
+      ProcedureReturn #True
+    Case "powerpilot cool 12w", "powerpilot cool 15w", "powerpilot cool 18w", "powerpilot cool 21w", "powerpilot cool 24w"
+      ProcedureReturn #True
+    Case "codex battery saver", "codex plugged in", "codex full power"
+      ProcedureReturn #True
+    Case "codex gamecool 12w", "codex gamecool 15w", "codex gamecool 18w", "codex gamecool 21w", "codex gamecool 24w"
+      ProcedureReturn #True
+  EndSelect
+  ProcedureReturn #False
 EndProcedure
 
 ; Convert Windows overlay GUIDs into the fixed PowerPilot plan target.
@@ -1751,7 +1794,14 @@ EndProcedure
 ; a hint for which PowerPilot plan should become active.
 Procedure.s TargetPlanForWindowsPlan(planName$)
   Protected lower$ = LCase(planName$)
-  If FindString(lower$, "power saver", 1) Or FindString(lower$, "powersaver", 1) Or FindString(lower$, "efficiency", 1) Or FindString(lower$, "efficient", 1) Or FindString(lower$, "energy saver", 1) Or FindString(lower$, "battery saver", 1) Or FindString(lower$, "eco", 1)
+  Static ecoPattern.i
+  If PlanIndexByName(planName$) >= 0 : ProcedureReturn NormalizePlanName(planName$) : EndIf
+  ; Match Eco as a label. Both "Recommended" and "Recording" contain "eco".
+  If FindString(lower$, "eco")
+    If Not ecoPattern : ecoPattern = CreateRegularExpression(#PB_Any, "(^|[^a-z0-9])eco(nomy)?($|[^a-z0-9])") : EndIf
+    If ecoPattern And MatchRegularExpression(ecoPattern, lower$) : ProcedureReturn #PlanBattery$ : EndIf
+  EndIf
+  If FindString(lower$, "power saver", 1) Or FindString(lower$, "powersaver", 1) Or FindString(lower$, "efficiency", 1) Or FindString(lower$, "efficient", 1) Or FindString(lower$, "energy saver", 1) Or FindString(lower$, "battery saver", 1)
     ProcedureReturn #PlanBattery$
   EndIf
   If FindString(lower$, "balanced", 1)
@@ -2123,7 +2173,13 @@ Procedure SaveSettings()
   EnsureSettingsDirectory()
   If CreatePreferences(SettingsPath())
     WritePreferenceInteger("AutoStartWithApp", Bool(gSettings\AutoStartWithApp))
-    WritePreferenceInteger("UsePowerPilotPlans", Bool(gSettings\UsePowerPilotPlans))
+    ; A comparison temporarily changes the mode in memory. Incidental saves
+    ; during either stage must preserve the user's preference on disk.
+    If (gBatteryTestActive And gBatteryTestWorkflow$ = "Plan comparison") Or gBatteryCompareRestoreModePending
+      WritePreferenceInteger("UsePowerPilotPlans", Bool(gBatteryCompareOriginalUsePlans))
+    Else
+      WritePreferenceInteger("UsePowerPilotPlans", Bool(gSettings\UsePowerPilotPlans))
+    EndIf
     WritePreferenceInteger("KeepSettingsOnReinstall", Bool(gSettings\KeepSettingsOnReinstall))
     WritePreferenceInteger("ThrottleMaintenance", Bool(gSettings\ThrottleMaintenance))
     WritePreferenceInteger("DeepIdleSaver", Bool(gSettings\DeepIdleSaver))
@@ -2320,12 +2376,13 @@ EndProcedure
 ; Capture stdout from small helper commands. This is used for powercfg, WMI
 ; PowerShell calls, and system event queries where a structured Windows API is
 ; either unavailable from PureBasic or too verbose for this utility.
-Procedure.s RunCapture(program$, arguments$, workingDir$ = "", timeoutMs.i = #ProgramTimeoutMs)
+Procedure.s RunCapture(program$, arguments$, workingDir$ = "", timeoutMs.i = #ProgramTimeoutMs, *exitCode.Integer = 0)
   Protected handle.i
   Protected output$
   Protected startTick.q
   Protected lastPulse.q
 
+  If *exitCode : *exitCode\i = -1 : EndIf
   handle = RunProgram(program$, arguments$, workingDir$, #PB_Program_Open | #PB_Program_Read | #PB_Program_Hide)
   If handle
     startTick = ElapsedMilliseconds()
@@ -2347,14 +2404,13 @@ Procedure.s RunCapture(program$, arguments$, workingDir$ = "", timeoutMs.i = #Pr
     While AvailableProgramOutput(handle)
       output$ + ReadProgramString(handle) + #LF$
     Wend
+    If *exitCode : *exitCode\i = ProgramExitCode(handle) : EndIf
     CloseProgram(handle)
   EndIf
   ProcedureReturn output$
 EndProcedure
 
-; WMI and event-log reads are run through PowerShell because root\wmi battery
-; provider classes are easier to query and parse from PowerShell than COM/WBEM
-; bindings inside a compact PureBasic tray app.
+; Compatibility path for WMI and event-log reads.
 Procedure.s PowerShellCapture(command$, timeoutMs.i = #BatteryWmiTimeoutMs)
   ProcedureReturn RunCapture("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command " + QuoteArgument(command$), "", timeoutMs)
 EndProcedure
@@ -2410,14 +2466,13 @@ Procedure EnsureBatteryLogHeaderCurrent()
       CloseFile(0)
       ProcedureReturn
     EndIf
-    text$ = BatteryLogHeader() + #CRLF$
-    While Eof(0) = 0
-      text$ + ReadString(0) + #CRLF$
-    Wend
+    text$ = BatteryLogHeader() + #CRLF$ + ReadString(0, #PB_File_IgnoreEOL)
+    If Right(text$, 1) <> #LF$ : text$ + #CRLF$ : EndIf
     CloseFile(0)
     If CreateFile(0, path$)
       WriteString(0, text$)
       CloseFile(0)
+      gLogPreviewBytes = -1
     EndIf
   EndIf
 EndProcedure
@@ -2433,10 +2488,70 @@ Procedure.i ShouldQueryScreenBrightness()
   ProcedureReturn Bool(LCase(gLastScreenEvent$) <> "screen off")
 EndProcedure
 
+; Return a single WMI property only when the provider returned exactly one row.
+; An empty result lets each caller retain its existing compatibility fallback.
+Procedure.s SingleWmiProperty(namespace$, query$, property$, expectedType.i)
+  Protected locator.IWbemLocator, service.IWbemServices, rows.IEnumWbemClassObject
+  Protected panel.IWbemClassObject, clsid.CLSID, iid.IID, value.VARIANT
+  Protected init.l = CoInitialize_(0), result$, count.l, status.l
+  Protected namespace.i, language.i, query.i
+  If init < 0 And (init & $FFFFFFFF) <> $80010106 : ProcedureReturn "" : EndIf
+  CLSIDFromString_("{4590F811-1D3A-11D0-891F-00AA004B2E24}", @clsid)
+  IIDFromString_("{DC12A687-737F-11CF-884D-00AA004B2E24}", @iid)
+  If CoCreateInstance_(@clsid, 0, #CLSCTX_INPROC_SERVER, @iid, @locator) = #S_OK
+    namespace = SysAllocString_(namespace$)
+    status = locator\ConnectServer(namespace, 0, 0, 0, 0, 0, 0, @service)
+    SysFreeString_(namespace)
+    locator\Release()
+    If status = #S_OK
+      ; Local WMI uses the calling user's identity (WinNT, call, impersonate).
+      CoSetProxyBlanket_(service, 10, 0, 0, 3, 3, 0, 0)
+      language = SysAllocString_("WQL")
+      query = SysAllocString_(query$)
+      status = service\ExecQuery(language, query, $30, 0, @rows)
+      SysFreeString_(query)
+      SysFreeString_(language)
+      If status = #S_OK
+        If rows\Next(150, 1, @panel, @count) = #S_OK And count = 1
+          If panel\Get(@property$, 0, @value, 0, 0) = #S_OK
+            If value\vt = expectedType
+              Select expectedType
+                Case #VT_UI1
+                  result$ = Str(value\bVal)
+                Case #VT_BSTR
+                  If value\bstrVal : result$ = PeekS(value\bstrVal) : EndIf
+              EndSelect
+            EndIf
+            VariantClear_(@value)
+          EndIf
+          panel\Release()
+          panel = 0
+          If rows\Next(150, 1, @panel, @count) <> 1 ; WBEM_S_FALSE means end of enumeration.
+            result$ = ""
+          EndIf
+          If panel : panel\Release() : EndIf
+        EndIf
+        rows\Release()
+      EndIf
+      service\Release()
+    EndIf
+  EndIf
+  If init >= 0 : CoUninitialize_() : EndIf
+  ProcedureReturn result$
+EndProcedure
+
+Procedure.i SinglePanelBrightness()
+  Protected brightness$ = SingleWmiProperty("ROOT\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness", "CurrentBrightness", #VT_UI1)
+  If brightness$ = "" Or Val(brightness$) > 100 : ProcedureReturn -1 : EndIf
+  ProcedureReturn Val(brightness$)
+EndProcedure
+
 ; Laptop-panel brightness is sampled only when a normal retained CSV row is
 ; written. Match WmiMonitorBrightness to WmiMonitorConnectionParams so external
 ; displays do not replace the built-in panel value when they are active.
 Procedure.i QueryScreenBrightnessPercent()
+  Protected direct.i = SinglePanelBrightness()
+  If direct >= 0 : ProcedureReturn direct : EndIf
   Protected output$ = Trim(PowerShellCapture("$ErrorActionPreference='SilentlyContinue'; $b=@(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness); $c=@(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorConnectionParams); $internal=@([uint32]2147483648,[uint32]6,[uint32]11,[uint32]13); $target=$null; foreach($cp in @($c | Where-Object { $internal -contains [uint32]$_.VideoOutputTechnology })) { $target=@($b | Where-Object { $_.InstanceName -eq $cp.InstanceName } | Select-Object -First 1); if($target) { break } }; if(-not $target -and $b.Count -eq 1) { $target=$b[0] }; if($target -and $null -ne $target.CurrentBrightness) { [int]$target.CurrentBrightness; exit }; $active=@($c | Where-Object { $_.Active -ne $false }); $internalActive=@($active | Where-Object { $internal -contains [uint32]$_.VideoOutputTechnology }); $externalActive=@($active | Where-Object { $internal -notcontains [uint32]$_.VideoOutputTechnology }); $allowDxva=(($c.Count -gt 0 -and $internalActive.Count -eq 1 -and $externalActive.Count -eq 0) -or ($c.Count -eq 0 -and @(Get-CimInstance -ClassName Win32_Battery).Count -gt 0)); if(-not $allowDxva) { exit }; $q=[char]34; $sig='using System; using System.Runtime.InteropServices; public static class PPMon { public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, IntPtr lprcMonitor, IntPtr dwData); [DllImport('+$q+'user32.dll'+$q+')] public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData); [DllImport('+$q+'dxva2.dll'+$q+', SetLastError=true)] public static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, out uint count); [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct PHYSICAL_MONITOR { public IntPtr hPhysicalMonitor; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string szPhysicalMonitorDescription; } [DllImport('+$q+'dxva2.dll'+$q+', SetLastError=true)] public static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint count, [Out] PHYSICAL_MONITOR[] monitors); [DllImport('+$q+'dxva2.dll'+$q+', SetLastError=true)] public static extern bool DestroyPhysicalMonitors(uint count, PHYSICAL_MONITOR[] monitors); [DllImport('+$q+'dxva2.dll'+$q+', SetLastError=true)] public static extern bool GetMonitorBrightness(IntPtr hMonitor, out uint min, out uint cur, out uint max); }'; Add-Type $sig; $vals=New-Object System.Collections.Generic.List[int]; $cb=[PPMon+MonitorEnumProc]{ param([IntPtr]$h,[IntPtr]$hdc,[IntPtr]$r,[IntPtr]$d) $n=0; if([PPMon]::GetNumberOfPhysicalMonitorsFromHMONITOR($h,[ref]$n) -and $n -gt 0) { $m=New-Object PPMon+PHYSICAL_MONITOR[] $n; if([PPMon]::GetPhysicalMonitorsFromHMONITOR($h,$n,$m)) { foreach($p in $m) { $min=0; $cur=0; $max=0; if([PPMon]::GetMonitorBrightness($p.hPhysicalMonitor,[ref]$min,[ref]$cur,[ref]$max) -and $max -gt $min) { $pct=[int][Math]::Round((($cur-$min)*100.0)/($max-$min)); if($pct -ge 0 -and $pct -le 100) { $vals.Add($pct) } } }; [PPMon]::DestroyPhysicalMonitors($n,$m) | Out-Null } }; return $true }; [PPMon]::EnumDisplayMonitors([IntPtr]::Zero,[IntPtr]::Zero,$cb,[IntPtr]::Zero) | Out-Null; $u=@($vals | Select-Object -Unique); if($u.Count -eq 1) { [int]$u[0] }", 6000))
   Protected value.i
   If output$ = ""
@@ -2860,11 +2975,13 @@ Procedure.i BatteryPowerStateChangedFromSystem()
 EndProcedure
 
 Procedure.i PowerPilotControlledEnergySaverActive()
-  Protected activeName$ = NormalizePlanName(gCachedActiveName$)
-  If activeName$ = ""
-    activeName$ = NormalizePlanName(gSettings\LastPlan)
+  Protected activeGuid$
+  If Not gSettings\UsePowerPilotPlans Or gSettings\EnergySaverMode <> #EnergySaverPowerPilotControlled
+    ProcedureReturn #False
   EndIf
-  ProcedureReturn Bool(gSettings\EnergySaverMode = #EnergySaverPowerPilotControlled And activeName$ = #PlanBattery$)
+  activeGuid$ = GetActiveSchemeGuid()
+  If activeGuid$ = "" : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(NormalizePlanName(GetSchemeNameByGuid(activeGuid$)) = #PlanBattery$)
 EndProcedure
 
 Procedure SetEnergySaverSubgroupGuid(*guid.GuidValue)
@@ -3859,6 +3976,29 @@ Procedure.i LogUpdateCloseIfAnyPowerPilotRunning()
   ProcedureReturn foundRunningCopy
 EndProcedure
 
+; Normal startup only needs cleanup if an older executable is actually running.
+; When snapshot enumeration fails, leave the existing cleanup path in charge.
+Procedure.i OlderPowerPilotMayBeRunning()
+  Protected snapshot.i = CreateToolhelp32Snapshot_(#TH32CS_SNAPPROCESS, 0)
+  Protected entry.PowerPilotProcessEntry32, version$, needed.i = #True
+  If snapshot = #INVALID_HANDLE_VALUE : ProcedureReturn #True : EndIf
+  entry\dwSize = SizeOf(PowerPilotProcessEntry32)
+  If Process32First_(snapshot, @entry)
+    Repeat
+      version$ = PowerPilotVersionFromExeName(PeekS(@entry\szExeFile[0]))
+      If entry\th32ProcessID <> GetCurrentProcessId_() And version$ <> "" And CompareVersionStrings(version$, #AppVersion$) < 0
+        Break
+      EndIf
+      If Not Process32Next_(snapshot, @entry)
+        needed = Bool(GetLastError_() <> #ERROR_NO_MORE_FILES)
+        Break
+      EndIf
+    ForEver
+  EndIf
+  CloseHandle_(snapshot)
+  ProcedureReturn needed
+EndProcedure
+
 ; Close older running PowerPilot versions and optionally delete old app files.
 ; The current process and exact current exe name are excluded so an install
 ; refresh can launch the new app before cleanup completes.
@@ -3883,6 +4023,10 @@ Procedure.i CleanupOldPowerPilotVersions(deleteFiles.i = #False, logEvent.i = #T
   Protected directory.i
   Protected fileName$
   Protected fullPath$
+
+  If Not deleteFiles And Not OlderPowerPilotMayBeRunning()
+    ProcedureReturn #True
+  EndIf
 
   ; Prefer PowerShell for process cleanup because it handles version parsing and
   ; elevated Program Files deletion better than manual Toolhelp loops. Before
@@ -4110,6 +4254,9 @@ EndProcedure
 ; Build the Battery Stats tab text from in-memory graph/event data. Active drain
 ; excludes intervals broken by power events, app lifecycle rows, or large gaps.
 Procedure RefreshBatteryStatsSummary()
+  If Not MainWindowVisible() Or GetGadgetState(#GadgetPanel) <> #TabBatteryStats
+    ProcedureReturn
+  EndIf
   Protected now.q = Date()
   Protected dayStart.q = ParseDate("%yyyy-%mm-%dd %hh:%ii:%ss", FormatDate("%yyyy-%mm-%dd 00:00:00", now))
   Protected i.i
@@ -4250,12 +4397,13 @@ Procedure LoadBatteryGraphFromLog()
   EndIf
 EndProcedure
 
-; Keep the CSV bounded to the latest 168 hours. Rewriting the file is simple
-; and safe here because the log is small and written by one tray process.
-Procedure PruneBatteryLog()
+; Normalize at startup and for PC events. Between those passes the oldest
+; retained timestamp tells us when another row can actually expire.
+Procedure PruneBatteryLog(force.i = #False)
   Protected path$ = BatteryLogPath()
   Protected tempPath$ = path$ + ".tmp"
   Protected cutoff.q = Date() - #BatteryLogRetentionSeconds
+  Protected oldest.q = Date()
   Protected input.i
   Protected output.i
   Protected line$
@@ -4271,6 +4419,9 @@ Procedure PruneBatteryLog()
   Protected pendingShutdownRequestLine$
   Protected pendingShutdownRequestTime.q
   Protected skipRow.i
+  If Not force And Date() < gBatteryLogNextPrune
+    ProcedureReturn
+  EndIf
   If FileSize(path$) <= 0
     ProcedureReturn
   EndIf
@@ -4331,6 +4482,7 @@ Procedure PruneBatteryLog()
         If skipRow = #False
           WriteStringN(output, line$)
         EndIf
+        If timestamp > 0 And timestamp < oldest : oldest = timestamp : EndIf
       EndIf
     EndIf
   Wend
@@ -4339,8 +4491,9 @@ Procedure PruneBatteryLog()
   EndIf
   CloseFile(input)
   CloseFile(output)
-  If DeleteFile(path$)
-    RenameFile(tempPath$, path$)
+  If MoveFileEx_(tempPath$, path$, #MOVEFILE_REPLACE_EXISTING)
+    gBatteryLogNextPrune = oldest + #BatteryLogRetentionSeconds + 1
+    gLogPreviewBytes = -1
   Else
     DeleteFile(tempPath$)
   EndIf
@@ -4372,6 +4525,12 @@ Procedure.q CurrentBootTime()
   Protected line$
   Protected i.i
   Protected boot.q
+  ; WMI supplies local calendar fields followed by fractions and UTC offset.
+  output$ = SingleWmiProperty("ROOT\CIMV2", "SELECT LastBootUpTime FROM Win32_OperatingSystem", "LastBootUpTime", #VT_BSTR)
+  If Len(output$) >= 14
+    boot = Date(Val(Left(output$, 4)), Val(Mid(output$, 5, 2)), Val(Mid(output$, 7, 2)), Val(Mid(output$, 9, 2)), Val(Mid(output$, 11, 2)), Val(Mid(output$, 13, 2)))
+    If boot > 0 And boot <= Date() : ProcedureReturn boot : EndIf
+  EndIf
   output$ = PowerShellCapture("$ErrorActionPreference='SilentlyContinue'; $os=Get-CimInstance -ClassName Win32_OperatingSystem | Select-Object -First 1; if ($os) { 'boot|' + $os.LastBootUpTime.ToString('yyyy-MM-ddTHH:mm:ss') }", 5000)
   For i = 1 To CountString(output$, #LF$) + 1
     line$ = Trim(StringField(output$, i, #LF$))
@@ -4388,13 +4547,36 @@ Procedure.q CurrentBootTime()
   ProcedureReturn Date()
 EndProcedure
 
-; Resume broadcasts do not reliably label sleep versus hibernation. Recent
-; System log text gives PowerPilot a better event name.
+Procedure.s ResumeNameFromMessage(message$)
+  message$ = LCase(message$)
+  If FindString(message$, "hibernate") Or FindString(message$, "hibernation")
+    ProcedureReturn "Return from hibernation"
+  EndIf
+  If FindString(message$, "sleep") Or FindString(message$, "suspend") Or FindString(message$, "standby")
+    ProcedureReturn "Wake"
+  EndIf
+  ProcedureReturn ""
+EndProcedure
+
+; Query the same 12-hour event window without starting PowerShell on every wake.
 Procedure.s RecentResumeEventName()
   Protected output$
   Protected command$
   Protected line$
   Protected i.i
+  Protected exitCode.i, pos.i, last.i
+  command$ = "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=42) and TimeCreated[timediff(@SystemTime) <= 43200000]]]"
+  output$ = RunCapture(GetEnvironmentVariable("SystemRoot") + "\System32\wevtutil.exe", "qe System /rd:true /c:1 /f:RenderedXml /q:" + QuoteArgument(command$), "", 1000, @exitCode)
+  If exitCode = 0
+    If Trim(output$) = "" : ProcedureReturn "" : EndIf
+    pos = FindString(output$, "<Message>")
+    If pos
+      pos + Len("<Message>")
+      last = FindString(output$, "</Message>", pos)
+      If last : ProcedureReturn ResumeNameFromMessage(Mid(output$, pos, last - pos)) : EndIf
+    EndIf
+  EndIf
+  ; Retain the previous reader if the utility failed or omitted rendered text.
   command$ = "$ErrorActionPreference='SilentlyContinue'; $since=(Get-Date).AddHours(-12); "
   command$ + "$sleep=Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-Power'; StartTime=$since; Id=42} -MaxEvents 1; "
   command$ + "$text=if($sleep){$sleep.Message}else{''}; "
@@ -4841,8 +5023,7 @@ EndProcedure
 
 Procedure RefreshBatteryAnalysisNow()
   RefreshBattery(#True, #True)
-  RefreshBatteryAnalysisSummary()
-  RefreshBatteryLogPreview()
+  If Not gBattery\Valid : RefreshBatteryAnalysisSummary() : EndIf
 EndProcedure
 
 Procedure RefreshBatteryAnalysisSummary()
@@ -5059,7 +5240,7 @@ Procedure WriteBatteryEvent(eventName$)
       AddBatteryAverageBreak(timestamp)
       ResetBatteryAverageSamples()
     EndIf
-    PruneBatteryLog()
+    PruneBatteryLog(#True)
     RefreshBatteryLogPreview()
     RefreshBatteryStatsSummary()
   EndIf
@@ -5785,21 +5966,39 @@ Procedure.i DesiredBatteryRefreshSeconds()
   ProcedureReturn seconds
 EndProcedure
 
+; Some controllers toggle the charging flag every few seconds at exactly full
+; capacity with zero power flow. Keep live readings, but let the ordinary CSV
+; interval govern these notifications. Tests and actual power changes stay live.
+Procedure.d FullIdleCapacity()
+  If Not gBattery\Valid Or Not gBattery\Connected Or gBattery\DisconnectedBattery : ProcedureReturn 0 : EndIf
+  If gBattery\ChargeRateMW <> 0 Or gBattery\DischargeRateMW <> 0 : ProcedureReturn 0 : EndIf
+  If gBattery\FullMWh <= 0 Or gBattery\RemainingMWh <> gBattery\FullMWh : ProcedureReturn 0 : EndIf
+  ProcedureReturn gBattery\FullMWh
+EndProcedure
+
 ; Refresh detailed battery data on the configured cadence. Static capacity data is
 ; queried only when missing or once per day to keep startup/refresh light.
-Procedure RefreshBattery(force.i = #False, forceLog.i = #False)
+Procedure RefreshBattery(force.i = #False, forceLog.i = #False, powerChange.i = #False)
   Protected now.q = Date()
+  Protected previousIdle.d, previousSaver.i
   If force = #False And gLastBatteryRefresh > 0 And now - gLastBatteryRefresh < DesiredBatteryRefreshSeconds()
     If BatteryPowerStateChangedFromSystem()
-      force = #True
-      forceLog = #True
+      powerChange = #True
     Else
       ProcedureReturn
     EndIf
   EndIf
+  If powerChange
+    previousIdle = FullIdleCapacity()
+    previousSaver = gBattery\EnergySaverOn
+  EndIf
   QueryBatteryStatic(Bool(gBattery\FullMWh <= 0.0))
   QueryBatteryStatus()
   If gBattery\Valid
+    If powerChange And Not forceLog
+      forceLog = Bool(previousIdle = 0 Or previousIdle <> FullIdleCapacity() Or previousSaver <> gBattery\EnergySaverOn)
+      If gBatteryTestActive Or gBatteryAutoDrainActive : forceLog = #True : EndIf
+    EndIf
     TrackEnergySaverLogState()
     UpdateBatteryEstimate()
     AddBatteryGraphPoint(gBattery\Timestamp, gBattery\Percent, gBattery\Connected, gBattery\Charging, gBattery\EnergySaverOn, gBattery\DisconnectedBattery, gBattery\RemainingMWh, gBattery\FullMWh, gBattery\DischargeRateMW, gBattery\ChargeRateMW, BatteryCurrentScreenOnKnown(), BatteryCurrentScreenOn(), gLastScreenBrightnessPercent)
@@ -6598,7 +6797,7 @@ Procedure.i CurrentPlanListSelectionIndex()
   Protected fallbackIndex.i
 
   If activeGuid$ <> ""
-    activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
+    activeName$ = GetSchemeNameByGuid(activeGuid$)
     activeIndex = PlanIndexByName(activeName$)
     If activeIndex >= 0
       ProcedureReturn activeIndex
@@ -6696,6 +6895,14 @@ Procedure RefreshBatterySaverSummary()
   SetGadgetTextIfChanged(#GadgetBatterySaverSummary, text$)
 EndProcedure
 
+; Report a failed rename or configuration to both plan editor actions.
+Procedure.i ApplyEditedPlan(index.i, guid$)
+  If RunPowerCfg("/CHANGENAME " + guid$ + " " + QuoteArgument(gPlans(index)\Name) + " " + QuoteArgument(gPlans(index)\Description)) <> 0
+    ProcedureReturn #False
+  EndIf
+  ProcedureReturn ConfigureScheme(@gPlans(index), guid$)
+EndProcedure
+
 ; Save edited plan settings, creating a missing Windows plan if necessary.
 Procedure SavePlanEditor()
   Protected guid$
@@ -6705,9 +6912,11 @@ Procedure SavePlanEditor()
   SaveSettings()
   guid$ = GetSchemeGuidByName(gPlans(gSelectedPlan)\Name)
   If guid$ <> ""
-    RunPowerCfg("/CHANGENAME " + guid$ + " " + QuoteArgument(gPlans(gSelectedPlan)\Name) + " " + QuoteArgument(gPlans(gSelectedPlan)\Description))
-    ConfigureScheme(@gPlans(gSelectedPlan), guid$)
-    LogAction(gPlans(gSelectedPlan)\Name + " saved and applied to Windows.")
+    If ApplyEditedPlan(gSelectedPlan, guid$)
+      LogAction(gPlans(gSelectedPlan)\Name + " saved and applied to Windows.")
+    Else
+      LogAction(gPlans(gSelectedPlan)\Name + " saved locally. Windows could not apply all settings.")
+    EndIf
   Else
     baseGuid$ = GetActiveSchemeGuid()
     baseName$ = GetSchemeNameByGuid(baseGuid$, #True)
@@ -6739,9 +6948,11 @@ Procedure ResetSelectedPlan()
   RefreshPlanEditor()
   guid$ = GetSchemeGuidByName(name$)
   If guid$ <> ""
-    RunPowerCfg("/CHANGENAME " + guid$ + " " + QuoteArgument(gPlans(gSelectedPlan)\Name) + " " + QuoteArgument(gPlans(gSelectedPlan)\Description))
-    ConfigureScheme(@gPlans(gSelectedPlan), guid$)
-    LogAction(name$ + " reset to defaults and applied to Windows.")
+    If ApplyEditedPlan(gSelectedPlan, guid$)
+      LogAction(name$ + " reset to defaults and applied to Windows.")
+    Else
+      LogAction(name$ + " reset locally. Windows could not apply all defaults.")
+    EndIf
   Else
     LogAction(name$ + " reset to defaults.")
   EndIf
@@ -7171,10 +7382,13 @@ Procedure ApplySettingsToGui()
   If IsGadget(#GadgetLogShowScreen) : SetGadgetState(#GadgetLogShowScreen, Bool(gSettings\BatteryLogShowScreen)) : EndIf
   If IsGadget(#GadgetLogShowBrightness) : SetGadgetState(#GadgetLogShowBrightness, Bool(gSettings\BatteryLogShowBrightness)) : EndIf
   If IsGadget(#GadgetLogShowEvents) : SetGadgetState(#GadgetLogShowEvents, Bool(gSettings\BatteryLogShowEvents)) : EndIf
+  ApplyBatteryLogColumnWidths()
   If IsGadget(#GadgetThemeMode) : SetGadgetState(#GadgetThemeMode, ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)) : EndIf
   UpdateDependentSettingControls()
   RefreshBatterySaverSummary()
-  ApplyAppTheme(#False)
+  If Not gThemeInitialized Or gThemeDarkActive <> ThemeUsesDarkMode()
+    ApplyAppTheme(#False)
+  EndIf
   ApplyToolTips()
 EndProcedure
 
@@ -7295,8 +7509,22 @@ Procedure ApplyBatteryCalibrationTargetMinutes(updateActive.i = #True)
   EndIf
 EndProcedure
 
-; Read and persist Battery Saver, PowerPilot Log, graph, and Battery Stats
-; display settings from the GUI. Windows plan writes are delayed until after all
+; Column and marker checkboxes only affect the log display. The log tab
+; checks the marker filter on entry, so no new battery sample is necessary.
+Procedure SaveLogDisplaySettingsFromGui()
+  If IsGadget(#GadgetLogShowAverage) : gSettings\BatteryLogShowAverage = GetGadgetState(#GadgetLogShowAverage) : EndIf
+  If IsGadget(#GadgetLogShowInstant) : gSettings\BatteryLogShowInstant = GetGadgetState(#GadgetLogShowInstant) : EndIf
+  If IsGadget(#GadgetLogShowWindows) : gSettings\BatteryLogShowWindows = GetGadgetState(#GadgetLogShowWindows) : EndIf
+  If IsGadget(#GadgetLogShowConnected) : gSettings\BatteryLogShowConnected = GetGadgetState(#GadgetLogShowConnected) : EndIf
+  If IsGadget(#GadgetLogShowPower) : gSettings\BatteryLogShowPower = GetGadgetState(#GadgetLogShowPower) : EndIf
+  If IsGadget(#GadgetLogShowScreen) : gSettings\BatteryLogShowScreen = GetGadgetState(#GadgetLogShowScreen) : EndIf
+  If IsGadget(#GadgetLogShowBrightness) : gSettings\BatteryLogShowBrightness = GetGadgetState(#GadgetLogShowBrightness) : EndIf
+  If IsGadget(#GadgetLogShowEvents) : gSettings\BatteryLogShowEvents = GetGadgetState(#GadgetLogShowEvents) : EndIf
+  SaveSettings()
+  ApplyBatteryLogColumnWidths()
+EndProcedure
+
+; Read and persist battery settings. Windows plan writes are delayed until all
 ; values are clamped so related fields stay ordered (critical < low, etc.).
 Procedure SaveBatterySettingsFromGui()
   Protected oldEnergySaverMode.i = gSettings\EnergySaverMode
@@ -7338,14 +7566,6 @@ Procedure SaveBatterySettingsFromGui()
   If IsGadget(#GadgetBatteryLoadMinutes) : gSettings\BatteryCalibrationDrainMinutes = BatteryCalibrationTargetMinutesFromGui(#True) : EndIf
   If IsGadget(#GadgetBatteryGraphHours) : gSettings\BatteryGraphHours = BatteryGraphHoursFromIndex(GetGadgetState(#GadgetBatteryGraphHours)) : EndIf
   If IsGadget(#GadgetBatteryGraphShowMarkers) : gSettings\BatteryGraphShowMarkers = GetGadgetState(#GadgetBatteryGraphShowMarkers) : EndIf
-  If IsGadget(#GadgetLogShowAverage) : gSettings\BatteryLogShowAverage = GetGadgetState(#GadgetLogShowAverage) : EndIf
-  If IsGadget(#GadgetLogShowInstant) : gSettings\BatteryLogShowInstant = GetGadgetState(#GadgetLogShowInstant) : EndIf
-  If IsGadget(#GadgetLogShowWindows) : gSettings\BatteryLogShowWindows = GetGadgetState(#GadgetLogShowWindows) : EndIf
-  If IsGadget(#GadgetLogShowConnected) : gSettings\BatteryLogShowConnected = GetGadgetState(#GadgetLogShowConnected) : EndIf
-  If IsGadget(#GadgetLogShowPower) : gSettings\BatteryLogShowPower = GetGadgetState(#GadgetLogShowPower) : EndIf
-  If IsGadget(#GadgetLogShowScreen) : gSettings\BatteryLogShowScreen = GetGadgetState(#GadgetLogShowScreen) : EndIf
-  If IsGadget(#GadgetLogShowBrightness) : gSettings\BatteryLogShowBrightness = GetGadgetState(#GadgetLogShowBrightness) : EndIf
-  If IsGadget(#GadgetLogShowEvents) : gSettings\BatteryLogShowEvents = GetGadgetState(#GadgetLogShowEvents) : EndIf
   gSettings\EnergySaverMode = ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)
   gSettings\EnergySaverThreshold = ClampInt(gSettings\EnergySaverThreshold, 0, 100)
   gSettings\EnergySaverBrightnessEnabled = Bool(gSettings\EnergySaverBrightnessEnabled)
@@ -7461,6 +7681,8 @@ EndProcedure
 ; Clear retained history and live estimate state, then immediately sample again
 ; so the graph/log are not left blank longer than necessary.
 Procedure ResetBatteryStats()
+  gBatteryLogNextPrune = 0
+  gLogPreviewBytes = -1
   If FileSize(BatteryLogPath()) >= 0
     DeleteFile(BatteryLogPath())
   EndIf
@@ -7484,9 +7706,12 @@ Procedure ResetBatteryStats()
   gSettings\BatteryChargeLearningCount = 0
   SaveSettings()
   If IsGadget(#GadgetBatteryLogPreview)
-    ClearGadgetItems(#GadgetBatteryLogPreview)
+    gLogPreviewCount = 0
+    gLogPageStart = 0
+    gLogPageCount = 0
+    Dim gLogPreviewLines.s(1023)
+    SendMessage_(GadgetID(#GadgetBatteryLogPreview), #LVM_SETITEMCOUNT, 0, 0)
   EndIf
-  DrawBatteryGraph()
   RefreshBattery(#True)
   RefreshBatteryLogPreview()
   RefreshBatteryStatsSummary()
@@ -7495,14 +7720,10 @@ EndProcedure
 
 ; Format one visible log row for tab-separated clipboard copy.
 Procedure.s BatteryLogPreviewRowText(row.i)
-  Protected columns.i = #BatteryLogVisibleColumns
-  Protected i.i
-  Protected text$
-  For i = 0 To columns - 1
-    If i > 0 : text$ + #TAB$ : EndIf
-    text$ + GetGadgetItemText(#GadgetBatteryLogPreview, row, i)
-  Next
-  ProcedureReturn text$
+  If row >= 0 And row < gLogPageCount
+    ProcedureReturn ReplaceString(FormatBatteryLogLine(gLogPreviewLines(gLogPageStart + row)), #LF$, #TAB$)
+  EndIf
+  ProcedureReturn ""
 EndProcedure
 
 ; Copy all selected rows. If nothing is selected, copy the newest visible row.
@@ -7513,13 +7734,14 @@ Procedure CopyBatteryLogRow()
   If IsGadget(#GadgetBatteryLogPreview) = #False
     ProcedureReturn
   EndIf
-  For row = 0 To CountGadgetItems(#GadgetBatteryLogPreview) - 1
-    If GetGadgetItemState(#GadgetBatteryLogPreview, row) & #PB_ListIcon_Selected
-      If copied > 0 : text$ + #CRLF$ : EndIf
-      text$ + BatteryLogPreviewRowText(row)
-      copied + 1
-    EndIf
-  Next
+  row = -1
+  Repeat
+    row = SendMessage_(GadgetID(#GadgetBatteryLogPreview), #LVM_GETNEXTITEM, row, #LVNI_SELECTED)
+    If row < 0 : Break : EndIf
+    If copied > 0 : text$ + #CRLF$ : EndIf
+    text$ + BatteryLogPreviewRowText(row)
+    copied + 1
+  ForEver
   If copied = 0
     row = CountGadgetItems(#GadgetBatteryLogPreview) - 1
     If row >= 0
@@ -7550,9 +7772,7 @@ Procedure CopyBatteryLogAll()
   EndIf
   file = ReadFile(#PB_Any, BatteryLogPath())
   If file
-    While Eof(file) = 0
-      text$ + ReadString(file) + #CRLF$
-    Wend
+    text$ = ReadString(file, #PB_File_IgnoreEOL)
     CloseFile(file)
   EndIf
   If text$ <> ""
@@ -7800,6 +8020,7 @@ Procedure RunQueuedThrottleModeChange()
   gSettings\ThrottleMaintenance = requestedEnabled
   SaveSettings()
   ApplyMaintenanceThrottling(IsEfficiencyPowerMode(GetWindowsPowerModeGuid()), #True)
+  StartHighCpuBatterySaverThrottleScan(#True)
   If requestedEnabled
     LogAction("Background throttling enabled.")
   Else
@@ -7948,6 +8169,7 @@ Procedure RunQueuedPlanFollowModeChange()
     ProcedureReturn
   EndIf
   gPlanFollowApplyPending = #False
+  gBatteryCompareRestoreModePending = #False
   If IsWindow(#WindowMain)
     RemoveWindowTimer(#WindowMain, #TimerPlanFollowStart)
   EndIf
@@ -7956,6 +8178,7 @@ Procedure RunQueuedPlanFollowModeChange()
     gPlanFollowRequestedUse = requestedUsePowerPilotPlans
   EndIf
   If requestedUsePowerPilotPlans = Bool(gSettings\UsePowerPilotPlans)
+    If gPlanFollowBusy : SetPlanFollowBusy(#False) : EndIf
     UpdateDependentSettingControls()
     ProcedureReturn
   EndIf
@@ -8018,8 +8241,7 @@ Procedure ApplyPendingThemeMode()
   LogAction("Theme set to " + ThemeModeName(gSettings\ThemeMode) + ".")
 EndProcedure
 
-; Fill the PowerPilot Log tab from the retained CSV. The list intentionally
-; shows the full retained window, not just the last few rows.
+; The PowerPilot Log tab pages through the full retained CSV.
 XIncludeFile "PowerPilot_DisplayAndGraph.pb"
 
 Procedure.s WrapTooltipLine(line$, maxColumn.i)
@@ -8181,7 +8403,11 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatterySmoothingMinutes, "How much recent battery history is averaged. Longer is calmer; shorter reacts faster.")
     SetTip(#GadgetBatteryStartupDrain, "Temporary percent-per-hour estimate used right after startup until fresh samples are available.")
     SetTip(#GadgetBatteryStatsReset, "Clear retained battery log rows, graph history, and current estimate learning.")
-    SetTip(#GadgetBatteryLogPreview, "Retained CSV rows: battery samples plus power-event, app, screen, Energy Saver, and Battery Test markers.")
+    SetTip(#GadgetBatteryLogPreview, "Browse up to 100 rows at a time. Select multiple rows on one page to copy them together.")
+    SetTip(#GadgetLogOldest, "Jump to the oldest retained entries.")
+    SetTip(#GadgetLogOlder, "Show the previous page of entries.")
+    SetTip(#GadgetLogNewer, "Show the next page of entries.")
+    SetTip(#GadgetLogLatest, "Jump to the latest entries and follow new samples.")
     SetTip(#GadgetBatteryLogCopyRow, "Copy selected log rows to the clipboard. If none are selected, copy the newest visible row.")
     SetTip(#GadgetBatteryLogCopyAll, "Copy the full retained battery CSV log to the clipboard.")
     SetTip(#GadgetBatterySessionSummary, "Latest PC power event PowerPilot saw, such as sleep, wake, startup, or shutdown.")
@@ -8338,6 +8564,10 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatteryStartupDrain, "")
     SetTip(#GadgetBatteryStatsReset, "")
     SetTip(#GadgetBatteryLogPreview, "")
+    SetTip(#GadgetLogOldest, "")
+    SetTip(#GadgetLogOlder, "")
+    SetTip(#GadgetLogNewer, "")
+    SetTip(#GadgetLogLatest, "")
     SetTip(#GadgetBatteryLogCopyRow, "")
     SetTip(#GadgetBatteryLogCopyAll, "")
     SetTip(#GadgetBatterySessionSummary, "")
@@ -8453,21 +8683,26 @@ Procedure.i ApplyWindowsPowerFollow(force.i = #False)
   Protected activeName$
   Protected powerModeGuid$ = GetWindowsPowerModeGuid()
   Protected targetPlan$
-  Protected shouldApply.i
+  Protected externalChange.i
   Protected usedExternalBase.i
   Protected applied.i
 
-  If activeGuid$ <> ""
-    activeName$ = GetSchemeNameByGuid(activeGuid$)
-    If IsManagedPlanName(activeName$) = #False
-      RememberNormalPowerPlan(activeGuid$, activeName$)
-    EndIf
+  If activeGuid$ = "" : ProcedureReturn #False : EndIf
+  activeName$ = GetSchemeNameByGuid(activeGuid$)
+  If activeName$ = "" : ProcedureReturn #False : EndIf
+  If Not IsManagedPlanName(activeName$)
+    RememberNormalPowerPlan(activeGuid$, activeName$)
+    externalChange = Bool(Not force And gMonitorInitialized And gLastObservedActiveGuid$ <> "" And activeGuid$ <> gLastObservedActiveGuid$)
   EndIf
 
   If gSettings\UsePowerPilotPlans = #False
-    applied = RestoreNormalPowerPlanForStandardFollow()
+    If IsManagedPlanName(activeName$)
+      If Not RestoreNormalPowerPlanForStandardFollow() : ProcedureReturn #False : EndIf
+      activeGuid$ = GetActiveSchemeGuid()
+      applied = #True
+    EndIf
     gMonitorInitialized = #True
-    gLastObservedActiveGuid$ = GetActiveSchemeGuid()
+    gLastObservedActiveGuid$ = activeGuid$
     gLastObservedPowerModeGuid$ = powerModeGuid$
     ProcedureReturn Bool(applied Or force)
   EndIf
@@ -8480,32 +8715,13 @@ Procedure.i ApplyWindowsPowerFollow(force.i = #False)
     targetPlan$ = #PlanBalanced$
   EndIf
 
-  ; First run initializes observation state. Later runs react to either an
-  ; external plan change or a Windows power-mode overlay change.
-  If force
-    shouldApply = Bool(activeName$ <> targetPlan$ Or activeGuid$ = "")
-  ElseIf gMonitorInitialized = #False
-    gMonitorInitialized = #True
-    shouldApply = Bool(IsManagedPlanName(activeName$) = #False Or activeName$ <> targetPlan$ Or activeGuid$ = "")
-  Else
-    If activeGuid$ <> "" And IsManagedPlanName(activeName$) = #False And activeGuid$ <> gLastObservedActiveGuid$
-      shouldApply = #True
-    ElseIf activeGuid$ <> "" And IsManagedPlanName(activeName$) And activeName$ <> targetPlan$
-      shouldApply = #True
-    ElseIf powerModeGuid$ <> "" And powerModeGuid$ <> gLastObservedPowerModeGuid$ And activeName$ <> targetPlan$
-      shouldApply = #True
-    EndIf
-  EndIf
-
-  If shouldApply
-    ; If the user selected a non-PowerPilot plan, rebuild the fixed plans from
-    ; that plan so OEM/vendor hidden defaults are preserved.
-    If activeGuid$ <> "" And IsManagedPlanName(activeName$) = #False
-      If CreateManagedPlansFromBase(activeGuid$, #True)
-        usedExternalBase = #True
-      EndIf
-    ElseIf GetSchemeGuidByName(targetPlan$) = ""
-      CreateManagedPlansFromBase("SCHEME_BALANCED", #True)
+  ; Rebase only after observing a new external selection during monitoring.
+  ; Startup, comparison and explicit toggles reuse the installed plan GUIDs.
+  If LCase(activeName$) <> LCase(targetPlan$)
+    If externalChange
+      gLastObservedActiveGuid$ = activeGuid$
+      If Not CreateManagedPlansFromBase(activeGuid$, #True) : ProcedureReturn #False : EndIf
+      usedExternalBase = #True
     EndIf
 
     If ActivatePlanByName(targetPlan$)
@@ -8515,13 +8731,18 @@ Procedure.i ApplyWindowsPowerFollow(force.i = #False)
         LogAction(targetPlan$ + " activated to follow Windows power mode.")
       EndIf
       applied = #True
+    Else
+      ProcedureReturn #False
     EndIf
     activeGuid$ = GetActiveSchemeGuid()
   EndIf
 
+  gMonitorInitialized = #True
   gLastObservedActiveGuid$ = activeGuid$
   gLastObservedPowerModeGuid$ = powerModeGuid$
-  ProcedureReturn applied
+  ; An explicit request is successful if already satisfied. A timer tick
+  ; returns true only after a change, avoiding needless UI work.
+  ProcedureReturn Bool(applied Or force)
 EndProcedure
 
 ; Timer task for power-mode following plus optional EcoQoS maintenance throttle.
@@ -8533,7 +8754,9 @@ Procedure MonitorAutomaticPlans()
   EndIf
   powerModeGuid$ = GetWindowsPowerModeGuid()
   throttleEnabled = IsEfficiencyPowerMode(powerModeGuid$)
-  If ApplyWindowsPowerFollow(#False)
+  ; The comparison checks the active GUID itself. Do not switch the plan back
+  ; (or rebuild it) before the measurement can detect an outside change.
+  If Not BatteryCompareDisplayHoldActive() And ApplyWindowsPowerFollow(#False)
     RefreshPlanList(#True)
     If gSettings\KeepScreenAwake
       ApplyScreenAwakeRuntime(#False)
@@ -8757,21 +8980,14 @@ Procedure PrepareWindowForDisplay()
   previousPreparing = gWindowPreparingForDisplay
   gWindowPreparingForDisplay = #True
   SendMessage_(hwnd, #WM_SETREDRAW, #False, 0)
-  ApplyMainWindowLayoutScale()
-  ApplySettingsToGui()
   RefreshPlanList(#True)
   RefreshPlanEditor()
   RefreshBattery(#True)
   RefreshBatteryLogPreview()
-  RefreshBatteryStatsSummary()
-  RefreshBatteryAnalysisSummary()
   RefreshBatterySaverSummary()
   RefreshPowerUseDetails()
   RefreshDisplay(#True)
   RefreshPowerPilotDrawDisplay()
-  If BatteryGraphTabVisible()
-    DrawBatteryGraph()
-  EndIf
   SendMessage_(hwnd, #WM_SETREDRAW, #True, 0)
   InvalidateRect_(hwnd, 0, #True)
   UpdateWindow_(hwnd)
@@ -8830,16 +9046,34 @@ Procedure ShowFromTray()
   ScheduleDeferredShowRefresh()
 EndProcedure
 
+; A comparison can be in either temporary mode, or waiting for its GUI
+; restore timer. That timer cannot complete after the event loop exits.
+Procedure SaveSettingsAndRestoreExitPlan()
+  Protected comparing.i = Bool(BatteryCompareDisplayHoldActive() Or gBatteryCompareRestoreModePending)
+  If comparing
+    gSettings\UsePowerPilotPlans = gBatteryCompareOriginalUsePlans
+    gBatteryCompareRestoreModePending = #False
+  EndIf
+  SaveSettings()
+  If gSettings\RestoreNormalPlanOnExit
+    RestoreNormalPowerPlanForExit()
+  ElseIf comparing
+    If Not ApplyPlanFollowSettingOnce()
+      LogAction("Could not restore the pre-comparison plan mode before exit.")
+    EndIf
+  EndIf
+EndProcedure
+
 ; Normal explicit app exit writes an app row, not a PC shutdown event.
 Procedure ShutdownApp()
   ApplyPendingBatterySettings()
+  ReleaseAutoThrottles(#AutoMaintenance | #AutoHighCpu)
   CaptureBatteryLogColumnWidths(#False)
   StopBatteryCpuLoad(#False)
   StopProcessEcoWorker()
   gScreenAwakeActive = #False
   SetPowerPilotExecutionState(#ES_CONTINUOUS)
-  SaveSettings()
-  RestoreNormalPowerPlanForExit()
+  SaveSettingsAndRestoreExitPlan()
   WriteBatteryAppEvent("PowerPilot exit")
   If gTrayReady
     RemoveSysTrayIcon(#TrayIconMain)
@@ -8855,13 +9089,13 @@ EndProcedure
 ; graph do not look like the user pressed Exit or the PC shut down.
 Procedure ShutdownForUpdate()
   ApplyPendingBatterySettings()
+  ReleaseAutoThrottles(#AutoMaintenance | #AutoHighCpu)
   CaptureBatteryLogColumnWidths(#False)
   StopBatteryCpuLoad(#False)
   StopProcessEcoWorker()
   gScreenAwakeActive = #False
   SetPowerPilotExecutionState(#ES_CONTINUOUS)
-  SaveSettings()
-  RestoreNormalPowerPlanForExit()
+  SaveSettingsAndRestoreExitPlan()
   WriteBatteryAppEvent("PowerPilot update close")
   If gTrayReady
     RemoveSysTrayIcon(#TrayIconMain)
@@ -8873,32 +9107,37 @@ Procedure ShutdownForUpdate()
   End
 EndProcedure
 
+; Both native and custom tabs must refresh the same on-demand views.
+Procedure RefreshSelectedTab()
+  ApplyMainWindowLayoutScale()
+  DrawDarkTabBar()
+  RefreshActiveTimer()
+  Select GetGadgetState(#GadgetPanel)
+    Case #TabPowerPilotLog
+      RefreshBatteryLogPreview()
+    Case #TabBatteryStats
+      RefreshBatteryStatsSummary()
+    Case #TabBatteryTest
+      RefreshBattery(#True)
+    Case #TabBatteryGraph
+      DrawBatteryGraph()
+  EndSelect
+EndProcedure
+
 ; Central gadget event dispatcher.
 Procedure HandleAction(gadget.i)
   Protected row.i
   Protected tabIndex.i
   Select gadget
     Case #GadgetPanel
-      DrawDarkTabBar()
-      RefreshActiveTimer()
-      If BatteryTestTabVisible()
-        RefreshBattery(#True)
-      ElseIf BatteryGraphTabVisible()
-        DrawBatteryGraph()
-      EndIf
+      RefreshSelectedTab()
 
     Case #GadgetDarkTabBar
       If EventType() = #PB_EventType_LeftButtonDown
         tabIndex = DarkTabIndexAt(GetGadgetAttribute(#GadgetDarkTabBar, #PB_Canvas_MouseX))
         If tabIndex >= 0
           SetGadgetState(#GadgetPanel, tabIndex)
-          DrawDarkTabBar()
-          RefreshActiveTimer()
-          If BatteryTestTabVisible()
-            RefreshBattery(#True)
-          ElseIf BatteryGraphTabVisible()
-            DrawBatteryGraph()
-          EndIf
+          RefreshSelectedTab()
         EndIf
       EndIf
 
@@ -8987,11 +9226,20 @@ Procedure HandleAction(gadget.i)
     Case #GadgetBatteryStatsReset
       ResetBatteryStats()
 
+    Case #GadgetLogOldest
+      ShowLogPage(0, #False)
+    Case #GadgetLogOlder
+      ShowLogPage(gLogPageStart - #BatteryLogPageSize, #False)
+    Case #GadgetLogNewer
+      ShowLogPage(gLogPageStart + gLogPageCount, #False)
+    Case #GadgetLogLatest
+      ShowLogPage(0, #True)
+
     Case #GadgetBatteryAnalysisRefresh
       RefreshBatteryAnalysisNow()
 
     Case #GadgetLogShowAverage, #GadgetLogShowInstant, #GadgetLogShowWindows, #GadgetLogShowConnected, #GadgetLogShowPower, #GadgetLogShowScreen, #GadgetLogShowBrightness, #GadgetLogShowEvents
-      SaveBatterySettingsFromGui()
+      SaveLogDisplaySettingsFromGui()
 
     Case #GadgetSettingsExport
       ExportSettings()
@@ -9092,6 +9340,13 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
   Protected closeForAppRestart.i
   Protected *draw.DrawItemStruct
   Select message
+    Case #WM_ENTERSIZEMOVE
+      gSizingMainWindow = #True
+    Case #WM_EXITSIZEMOVE
+      ; A drag can queue many resize events. Lay out the final client area once.
+      gSizingMainWindow = #False
+      PostEvent(#PB_Event_SizeWindow, #WindowMain, 0)
+
     Case #WM_DRAWITEM
       *draw = lParam
       If *draw And IsGadget(#GadgetPanel) And *draw\hwndItem = GadgetID(#GadgetPanel)
@@ -9131,7 +9386,7 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
       ProcedureReturn #True
 
     Case #WM_SETTINGCHANGE
-      If gSettings\ThemeMode = #ThemeModeWindows
+      If gSettings\ThemeMode = #ThemeModeWindows And gThemeDarkActive <> WindowsAppsUseDarkTheme()
         ApplyAppThemeVisibleRefresh()
       EndIf
 
@@ -9155,7 +9410,7 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
 
         Case #PBT_APMPOWERSTATUSCHANGE
           If BatteryPowerStateChangedFromSystem()
-            RefreshBattery(#True, #True)
+            RefreshBattery(#True, #False, #True)
           EndIf
 
         Case #PBT_POWERSETTINGCHANGE
@@ -9169,7 +9424,7 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
             UpdateEnergySaverLogState(gBattery\EnergySaverOn)
             If gBattery\Valid
               AddBatteryGraphPoint(Date(), gBattery\Percent, gBattery\Connected, gBattery\Charging, gBattery\EnergySaverOn, gBattery\DisconnectedBattery, gBattery\RemainingMWh, gBattery\FullMWh, gBattery\DischargeRateMW, gBattery\ChargeRateMW, BatteryCurrentScreenOnKnown(), BatteryCurrentScreenOn(), gLastScreenBrightnessPercent)
-              If MainWindowVisible()
+              If BatteryGraphTabVisible()
                 DrawBatteryGraph()
               EndIf
             EndIf
@@ -9396,8 +9651,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   ThemedFrameGadget(18, 356, 700, 92, "Summary")
   TextGadget(#GadgetBatterySaverSummary, 34, 380, 668, 54, "Battery Saver summary appears here.")
 
-  ; PowerPilot Log tab: settings plus retained CSV rows. The visible list shows
-  ; the full retained 168-hour log window and supports multi-row copy.
+  ; PowerPilot Log tab with paged history and multi-row copy.
   CloseGadgetList()
   AddGadgetItem(#GadgetPanel, -1, "PowerPilot Log")
   BeginThemeTab()
@@ -9429,7 +9683,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   ButtonGadget(#GadgetBatteryStatsReset, 584, 110, 104, 26, "Reset log")
 
   ThemedFrameGadget(18, 160, 700, 292, "Retained Log")
-  ListIconGadget(#GadgetBatteryLogPreview, 34, 184, 668, 226, "Timestamp", BatteryLogColumnWidth(0), #PB_ListIcon_FullRowSelect | #PB_ListIcon_MultiSelect)
+  ListIconGadget(#GadgetBatteryLogPreview, 34, 184, 668, 226, "Timestamp", BatteryLogColumnWidth(0), #PB_ListIcon_FullRowSelect | #PB_ListIcon_MultiSelect | #LVS_OWNERDATA)
   AddGadgetColumn(#GadgetBatteryLogPreview, 1, "Battery %", BatteryLogColumnWidth(1))
   AddGadgetColumn(#GadgetBatteryLogPreview, 2, "Avg time", BatteryLogColumnWidth(2))
   AddGadgetColumn(#GadgetBatteryLogPreview, 3, "Instant time", BatteryLogColumnWidth(3))
@@ -9439,6 +9693,11 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   AddGadgetColumn(#GadgetBatteryLogPreview, 7, "Batt W", BatteryLogColumnWidth(7))
   AddGadgetColumn(#GadgetBatteryLogPreview, 8, "Screen", BatteryLogColumnWidth(8))
   AddGadgetColumn(#GadgetBatteryLogPreview, 9, "Laptop %", BatteryLogColumnWidth(9))
+  ButtonGadget(#GadgetLogOldest, 34, 420, 66, 24, "Oldest")
+  ButtonGadget(#GadgetLogOlder, 106, 420, 66, 24, "Older")
+  ButtonGadget(#GadgetLogNewer, 178, 420, 66, 24, "Newer")
+  ButtonGadget(#GadgetLogLatest, 250, 420, 66, 24, "Latest")
+  TextGadget(#GadgetLogRange, 324, 424, 186, 20, "No rows")
   ButtonGadget(#GadgetBatteryLogCopyRow, 514, 420, 86, 24, "Copy rows")
   ButtonGadget(#GadgetBatteryLogCopyAll, 608, 420, 94, 24, "Copy CSV")
 
@@ -9719,7 +9978,7 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   ApplyMainWindowLayoutScale()
   LogStartupPowerEvents()
   AutoSetInitialBatteryDrainFromLog()
-  ApplySettingsToGui()
+  SetGadgetState(#GadgetBatteryStartupDrain, ClampInt(gSettings\BatteryStartupDrainPctPerHour, 1, 100))
   ApplyScreenAwakeRuntime(#False)
   WriteBatteryAppEvent("PowerPilot start")
   CleanupOldPowerPilotVersions(#False, #True)
@@ -9786,7 +10045,7 @@ Procedure RunGui(showWindow.i, applyHiddenStartupSettings.i = #False)
               StartProcessHandlingScan()
             Case #GadgetProcessHandlingList
               Select EventType()
-                Case #PB_EventType_LeftButtonDown, #PB_EventType_LeftClick
+                Case #PB_EventType_LeftClick
                   HandleProcessHandlingListChange()
                 Case #PB_EventType_MouseWheel
                   ProcessHandlingCanvasWheel(GetGadgetAttribute(#GadgetProcessHandlingList, #PB_Canvas_WheelDelta))
@@ -9857,7 +10116,9 @@ Procedure RunGui(showWindow.i, applyHiddenStartupSettings.i = #False)
             NudgeScreenAwakeDisplayIdle()
         EndSelect
       Case #PB_Event_SizeWindow
-        ApplyMainWindowLayoutScale()
+        If EventWindow() = #WindowMain And Not gSizingMainWindow
+          ApplyMainWindowLayoutScale()
+        EndIf
       Case #PB_Event_MinimizeWindow
         HideToTray()
     EndSelect

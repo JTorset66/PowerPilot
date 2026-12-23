@@ -1,14 +1,12 @@
 ; PowerPilot Log preview, overview panels, power-use display, and battery graph drawing.
 
-Procedure RefreshBatteryLogPreview()
-  Protected file.i
-  Protected line$
-  Protected added.i
+; Format one row for the virtual list or the clipboard. Keep legacy CSV support
+; in one place so copying a row gives the same text as viewing it.
+Procedure.s FormatBatteryLogLine(line$)
   Protected fieldCount.i
   Protected averageField.i
   Protected instantField.i
   Protected instantValueField.i
-  Protected instantValue$
   Protected instantTime$
   Protected instantDrain$
   Protected runtimeField.i
@@ -22,101 +20,183 @@ Procedure RefreshBatteryLogPreview()
   Protected isEvent.i
   Protected rowType$
   Protected displayTimestamp$
-  If IsGadget(#GadgetBatteryLogPreview) = #False
+  fieldCount = CountString(line$, ",") + 1
+  displayTimestamp$ = BatteryLogTimestampForDisplay(StringField(line$, 1, ","))
+  rowType$ = ""
+  If fieldCount >= 19
+    rowType$ = LCase(StringField(line$, 18, ","))
+  EndIf
+  screenEvent$ = ""
+  brightness$ = ""
+  If fieldCount >= 20
+    screenEvent$ = StringField(line$, 20, ",")
+  EndIf
+  If fieldCount >= 21
+    brightness$ = StringField(line$, 21, ",")
+  EndIf
+  If brightness$ <> ""
+    brightness$ + "%"
+  EndIf
+  isEvent = Bool(rowType$ = #BatteryLogRowEvent$ Or rowType$ = #BatteryLogRowApp$ Or rowType$ = #BatteryLogRowScreen$ Or rowType$ = #BatteryLogRowEnergy$ Or rowType$ = #BatteryLogRowTest$)
+  If isEvent
+    If rowType$ = #BatteryLogRowScreen$
+      ProcedureReturn BatteryLogListRow(displayTimestamp$, "SCREEN", "", "", "", "", "", "", screenEvent$, brightness$)
+    ElseIf rowType$ = #BatteryLogRowEnergy$
+      ProcedureReturn BatteryLogListRow(displayTimestamp$, "ENERGY", StringField(line$, 19, ","), "", "", "", "", "", "", "")
+    ElseIf rowType$ = #BatteryLogRowApp$
+      ProcedureReturn BatteryLogListRow(displayTimestamp$, "APP", StringField(line$, 19, ","), "", "", "", "", "", screenEvent$, brightness$)
+    ElseIf rowType$ = #BatteryLogRowTest$
+      ProcedureReturn BatteryLogListRow(displayTimestamp$, "TEST", StringField(line$, 19, ","), "", "", "", StringField(line$, 3, ","), FormatSignedBatteryWatts(ValD(StringField(line$, 10, ",")), ValD(StringField(line$, 11, ","))), screenEvent$, brightness$)
+    Else
+      ProcedureReturn BatteryLogListRow(displayTimestamp$, "EVENT", StringField(line$, 19, ","), "", "", "", "", "", screenEvent$, brightness$)
+    EndIf
+  Else
+    ; Legacy rows from earlier builds have fewer columns, so field indexes
+    ; are chosen from the detected CSV shape.
+    averageField = 11
+    runtimeField = 12
+    instantField = 0
+    instantValueField = 0
+    dischargeField = 0
+    chargeField = 0
+    If fieldCount >= 17
+      averageField = 13
+      runtimeField = 12
+      instantField = 14
+      instantValueField = 15
+      dischargeField = 10
+      chargeField = 11
+    ElseIf fieldCount >= 16
+      averageField = 13
+      runtimeField = 12
+      instantField = 14
+    EndIf
+    connected = Val(StringField(line$, 3, ","))
+    runtimeValue$ = FormatBatteryRuntimeMinutes(Val(StringField(line$, runtimeField, ",")), connected)
+    If instantField > 0
+      instantTime$ = FormatBatteryMinutes(Val(StringField(line$, instantField, ",")))
+    Else
+      instantTime$ = "Unknown"
+    EndIf
+    If instantValueField > 0
+      instantDrain$ = StrD(ValD(StringField(line$, instantValueField, ",")), 1) + "%/h"
+    Else
+      instantDrain$ = ""
+    EndIf
+    If dischargeField > 0 And chargeField > 0
+      powerValue$ = FormatSignedBatteryWatts(ValD(StringField(line$, dischargeField, ",")), ValD(StringField(line$, chargeField, ",")))
+    Else
+      powerValue$ = ""
+    EndIf
+    ProcedureReturn BatteryLogListRow(displayTimestamp$, StringField(line$, 2, ",") + "%", FormatBatteryMinutes(Val(StringField(line$, averageField, ","))), instantTime$, runtimeValue$, instantDrain$, StringField(line$, 3, ","), powerValue$, screenEvent$, brightness$)
+  EndIf
+EndProcedure
+
+Procedure UpdateLogPageControls()
+  Protected last.i = gLogPageStart + gLogPageCount
+  If gLogPageCount
+    SetGadgetTextIfChanged(#GadgetLogRange, "Rows " + Str(gLogPageStart + 1) + "-" + Str(last) + " of " + Str(gLogPreviewCount))
+  Else
+    SetGadgetTextIfChanged(#GadgetLogRange, "No rows")
+  EndIf
+  DisableGadget(#GadgetLogOldest, Bool(gLogPageStart = 0))
+  DisableGadget(#GadgetLogOlder, Bool(gLogPageStart = 0))
+  DisableGadget(#GadgetLogNewer, Bool(last >= gLogPreviewCount))
+  ; Latest also resumes following when the user scrolled up on the last page.
+  DisableGadget(#GadgetLogLatest, Bool(gLogPreviewCount = 0))
+EndProcedure
+
+; Bound native list size as well as formatting work. Windows clients may
+; request every cell in an owner-data list, including rows outside the viewport.
+Procedure ShowLogPage(first.i, latest.i)
+  Protected hwnd.i = GadgetID(#GadgetBatteryLogPreview), row.i, col.i, text$
+  Protected limit.i = #BatteryLogPageSize
+  If latest
+    first = gLogPreviewCount - #BatteryLogPageSize
+  ElseIf first < 0
+    ; Moving back from a partial offset must not repeat the next page.
+    limit = ClampInt(limit + first, 0, #BatteryLogPageSize)
+  EndIf
+  If first < 0 : first = 0 : EndIf
+  If first > gLogPreviewCount : first = gLogPreviewCount : EndIf
+  SendMessage_(hwnd, #LVM_SETITEMCOUNT, 0, 0)
+  gLogPageStart = first
+  gLogPageCount = ClampInt(gLogPreviewCount - first, 0, limit)
+  For row = 0 To gLogPageCount - 1
+    text$ = FormatBatteryLogLine(gLogPreviewLines(first + row))
+    For col = 0 To #BatteryLogVisibleColumns - 1
+      gLogCells(row, col) = StringField(text$, col + 1, #LF$)
+    Next
+  Next
+  SendMessage_(hwnd, #LVM_SETITEMCOUNT, gLogPageCount, 0)
+  If gLogPageCount > 0
+    If latest
+      SetGadgetState(#GadgetBatteryLogPreview, gLogPageCount - 1)
+      SendMessage_(hwnd, #LVM_ENSUREVISIBLE, gLogPageCount - 1, 0)
+    Else
+      SendMessage_(hwnd, #LVM_ENSUREVISIBLE, 0, 0)
+    EndIf
+  EndIf
+  UpdateLogPageControls()
+EndProcedure
+
+; Read only appended bytes while this tab is visible. Pruning, resetting,
+; and changing the marker filter invalidate the index.
+Procedure RefreshBatteryLogPreview()
+  Protected file.i, line$, kind$, size.q, hwnd.i, oldCount.i, follow.i, rebuild.i
+  If Not MainWindowVisible() Or GetGadgetState(#GadgetPanel) <> #TabPowerPilotLog
     ProcedureReturn
   EndIf
-  If MainWindowVisible() = #False
-    ProcedureReturn
-  EndIf
-  CaptureBatteryLogColumnWidths(#False)
-  ClearGadgetItems(#GadgetBatteryLogPreview)
-  ApplyBatteryLogColumnWidths()
   PruneBatteryLog()
-  If ReadFile(0, BatteryLogPath())
-    While Eof(0) = 0
-      line$ = ReadString(0)
-      If Left(line$, 9) <> "timestamp" And Trim(line$) <> ""
-        fieldCount = CountString(line$, ",") + 1
-        displayTimestamp$ = BatteryLogTimestampForDisplay(StringField(line$, 1, ","))
-        rowType$ = ""
-        If fieldCount >= 19
-          rowType$ = LCase(StringField(line$, 18, ","))
-        EndIf
-        screenEvent$ = ""
-        brightness$ = ""
-        If fieldCount >= 20
-          screenEvent$ = StringField(line$, 20, ",")
-        EndIf
-        If fieldCount >= 21
-          brightness$ = StringField(line$, 21, ",")
-        EndIf
-        If brightness$ <> ""
-          brightness$ + "%"
-        EndIf
-        isEvent = Bool(rowType$ = #BatteryLogRowEvent$ Or rowType$ = #BatteryLogRowApp$ Or rowType$ = #BatteryLogRowScreen$ Or rowType$ = #BatteryLogRowEnergy$ Or rowType$ = #BatteryLogRowTest$)
-        If isEvent
-          If gSettings\BatteryLogShowEvents = #False
-            Continue
-          EndIf
-          If rowType$ = #BatteryLogRowScreen$
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "SCREEN", "", "", "", "", "", "", screenEvent$, brightness$))
-          ElseIf rowType$ = #BatteryLogRowEnergy$
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "ENERGY", StringField(line$, 19, ","), "", "", "", "", "", "", ""))
-          ElseIf rowType$ = #BatteryLogRowApp$
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "APP", StringField(line$, 19, ","), "", "", "", "", "", screenEvent$, brightness$))
-          ElseIf rowType$ = #BatteryLogRowTest$
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "TEST", StringField(line$, 19, ","), "", "", "", StringField(line$, 3, ","), FormatSignedBatteryWatts(ValD(StringField(line$, 10, ",")), ValD(StringField(line$, 11, ","))), screenEvent$, brightness$))
-          Else
-            AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, "EVENT", StringField(line$, 19, ","), "", "", "", "", "", screenEvent$, brightness$))
-          EndIf
-        Else
-          ; Legacy rows from earlier builds have fewer columns, so field indexes
-          ; are chosen from the detected CSV shape.
-          averageField = 11
-          runtimeField = 12
-          instantField = 0
-          instantValueField = 0
-          dischargeField = 0
-          chargeField = 0
-          If fieldCount >= 17
-            averageField = 13
-            runtimeField = 12
-            instantField = 14
-            instantValueField = 15
-            dischargeField = 10
-            chargeField = 11
-          ElseIf fieldCount >= 16
-            averageField = 13
-            runtimeField = 12
-            instantField = 14
-          EndIf
-          connected = Val(StringField(line$, 3, ","))
-          runtimeValue$ = FormatBatteryRuntimeMinutes(Val(StringField(line$, runtimeField, ",")), connected)
-          If instantField > 0
-            instantTime$ = FormatBatteryMinutes(Val(StringField(line$, instantField, ",")))
-          Else
-            instantTime$ = "Unknown"
-          EndIf
-          If instantValueField > 0
-            instantDrain$ = StrD(ValD(StringField(line$, instantValueField, ",")), 1) + "%/h"
-          Else
-            instantDrain$ = ""
-          EndIf
-          If dischargeField > 0 And chargeField > 0
-            powerValue$ = FormatSignedBatteryWatts(ValD(StringField(line$, dischargeField, ",")), ValD(StringField(line$, chargeField, ",")))
-          Else
-            powerValue$ = ""
-          EndIf
-          AddGadgetItem(#GadgetBatteryLogPreview, -1, BatteryLogListRow(displayTimestamp$, StringField(line$, 2, ",") + "%", FormatBatteryMinutes(Val(StringField(line$, averageField, ","))), instantTime$, runtimeValue$, instantDrain$, StringField(line$, 3, ","), powerValue$, screenEvent$, brightness$))
-        EndIf
-        added + 1
-      EndIf
-    Wend
-    CloseFile(0)
+  size = FileSize(BatteryLogPath())
+  If size < 0
+    gLogPreviewBytes = -1
+    gLogPreviewCount = 0
+    ShowLogPage(0, #True)
+    ProcedureReturn
   EndIf
-  If added > 0
-    ; Keep the newest row visible after refresh.
-    SetGadgetState(#GadgetBatteryLogPreview, added - 1)
+  rebuild = Bool(gLogPreviewBytes < 0 Or size < gLogPreviewBytes Or gLogPreviewEvents <> gSettings\BatteryLogShowEvents)
+  If Not rebuild And size = gLogPreviewBytes : ProcedureReturn : EndIf
+  file = ReadFile(#PB_Any, BatteryLogPath())
+  If Not file : ProcedureReturn : EndIf
+  hwnd = GadgetID(#GadgetBatteryLogPreview)
+  oldCount = gLogPreviewCount
+  follow = Bool(rebuild Or oldCount = 0)
+  If Not follow And gLogPageStart + gLogPageCount = oldCount
+    ; Follow the tail only while the newest row is visible and solely selected.
+    If SendMessage_(hwnd, #LVM_GETSELECTEDCOUNT, 0, 0) = 1 And GetGadgetState(#GadgetBatteryLogPreview) = gLogPageCount - 1
+      follow = Bool(SendMessage_(hwnd, #LVM_GETTOPINDEX, 0, 0) + SendMessage_(hwnd, #LVM_GETCOUNTPERPAGE, 0, 0) >= gLogPageCount)
+    EndIf
+  EndIf
+  If rebuild
+    gLogPreviewCount = 0
+    gLogPreviewEvents = gSettings\BatteryLogShowEvents
+  Else
+    FileSeek(file, gLogPreviewBytes)
+  EndIf
+  While Not Eof(file)
+    line$ = ReadString(file)
+    If Left(line$, 9) = "timestamp" Or Trim(line$) = "" : Continue : EndIf
+    If Not gLogPreviewEvents
+      kind$ = LCase(StringField(line$, 18, ","))
+      Select kind$
+        Case #BatteryLogRowEvent$, #BatteryLogRowApp$, #BatteryLogRowScreen$, #BatteryLogRowEnergy$, #BatteryLogRowTest$
+          Continue
+      EndSelect
+    EndIf
+    If gLogPreviewCount > ArraySize(gLogPreviewLines())
+      ReDim gLogPreviewLines.s(gLogPreviewCount * 2 - 1)
+    EndIf
+    gLogPreviewLines(gLogPreviewCount) = line$
+    gLogPreviewCount + 1
+  Wend
+  gLogPreviewBytes = Loc(file)
+  CloseFile(file)
+  If follow
+    ShowLogPage(0, #True)
+  Else
+    ; Keep the rows under the user's selection stable as new samples arrive.
+    UpdateLogPageControls()
   EndIf
 EndProcedure
 

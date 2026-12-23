@@ -226,11 +226,10 @@ Procedure.i IsHighCpuThrottleExcludedProcessName(exeName$)
 EndProcedure
 
 Procedure.i HighCpuBatterySaverThrottleEligible()
-  Protected activeName$ = NormalizePlanName(GetSchemeNameByGuid(GetActiveSchemeGuid()))
-  If gSettings\ThrottleMaintenance = #False
+  If Not gSettings\ThrottleMaintenance Or Not gSettings\UsePowerPilotPlans
     ProcedureReturn #False
   EndIf
-  If activeName$ <> #PlanBattery$
+  If NormalizePlanName(GetSchemeNameByGuid(GetActiveSchemeGuid())) <> #PlanBattery$
     ProcedureReturn #False
   EndIf
   ProcedureReturn WindowsEnergySaverActive()
@@ -632,7 +631,7 @@ Procedure.i RunProcessEcoWorker()
   ProcedureReturn #True
 EndProcedure
 
-Procedure.q ProcessCpuTime100Ns(pid.i)
+Procedure.q ProcessCpuTime100Ns(pid.i, *started.Quad = 0)
   Protected processHandle.i
   Protected created.FILETIME
   Protected exited.FILETIME
@@ -647,6 +646,7 @@ Procedure.q ProcessCpuTime100Ns(pid.i)
     ProcedureReturn -1
   EndIf
   If GetProcessTimes_(processHandle, @created, @exited, @kernel, @user)
+    If *started : *started\q = FileTimeValue100Ns(@created) : EndIf
     cpuTime = FileTimeValue100Ns(@kernel) + FileTimeValue100Ns(@user)
   Else
     cpuTime = -1
@@ -764,7 +764,7 @@ Procedure.s ProcessHandlingThrottleSourceText(pid.i, ecoState.i)
     EndIf
     ProcedureReturn "User stale"
   EndIf
-  If FindMapElement(gHighCpuAutoThrottlePids(), key$)
+  If FindMapElement(gAutoThrottlePids(), key$)
     If ecoState = 1
       ProcedureReturn "Auto"
     EndIf
@@ -790,7 +790,7 @@ Procedure.i ProcessHandlingSlowGhosted(pid.i, ecoState.i)
   If FindMapElement(gProcessEcoThrottleUserPids(), key$)
     ProcedureReturn #False
   EndIf
-  If FindMapElement(gHighCpuAutoThrottlePids(), key$) And ecoState = 1
+  If FindMapElement(gAutoThrottlePids(), key$) And ecoState = 1
     ProcedureReturn #True
   EndIf
   If ecoState = 1
@@ -968,7 +968,7 @@ Procedure FinishProcessHandlingScan()
       EndIf
       If FindMapElement(gProcessEcoThrottleUserPids(), Str(gProcessHandlingRows()\Pid))
         userCount + 1
-      ElseIf FindMapElement(gHighCpuAutoThrottlePids(), Str(gProcessHandlingRows()\Pid))
+      ElseIf FindMapElement(gAutoThrottlePids(), Str(gProcessHandlingRows()\Pid))
         autoCount + 1
       ElseIf gProcessHandlingRows()\EcoState = 1
         externalCount + 1
@@ -1049,7 +1049,7 @@ Procedure HandleProcessHandlingListChange()
     Else
       result = ProcessHandlingApplyEcoThrottle(pid, #True, @state)
       If result
-        DeleteMapElement(gHighCpuAutoThrottlePids(), Str(pid))
+        DeleteMapElement(gAutoThrottlePids(), Str(pid))
         DeleteMapElement(gProcessEcoThrottleOptOutPids(), Str(pid))
         gProcessEcoThrottleUserPids(Str(pid)) = #True
         status$ = "User"
@@ -1063,7 +1063,7 @@ Procedure HandleProcessHandlingListChange()
     If keep
       result = ProcessHandlingApplyEcoThrottle(pid, #False, @state)
       If result
-        DeleteMapElement(gHighCpuAutoThrottlePids(), Str(pid))
+        DeleteMapElement(gAutoThrottlePids(), Str(pid))
         DeleteMapElement(gProcessEcoThrottleUserPids(), Str(pid))
         gProcessEcoThrottleOptOutPids(Str(pid)) = #True
         status$ = "Kept off"
@@ -1093,23 +1093,56 @@ Procedure HandleProcessHandlingListChange()
   EndIf
 EndProcedure
 
-Procedure ClearHighCpuAutoThrottles()
-  Protected key$
-  Protected cleared.i
-  ForEach gHighCpuAutoThrottlePids()
-    key$ = MapKey(gHighCpuAutoThrottlePids())
-    If FindMapElement(gProcessEcoThrottleOptOutPids(), key$) = #False
-      If SetProcessEcoThrottle(gHighCpuAutoThrottlePids(), #False)
-        cleared + 1
-      EndIf
+; Both automatic policies share ownership. Never undo a manual or external
+; throttle, or clear a reused PID that now belongs to a different process.
+Procedure.i UpdateAutoThrottle(pid.i, reason.i, enable.i, foregroundPid.i)
+  Protected key$ = Str(pid), started.q, owned.i
+  If pid <= 0 Or pid = GetCurrentProcessId_() : ProcedureReturn #False : EndIf
+  If pid = foregroundPid
+    enable = #False
+    reason = #AutoMaintenance | #AutoHighCpu
+  EndIf
+  If FindMapElement(gProcessEcoThrottleOptOutPids(), key$) Or FindMapElement(gProcessEcoThrottleUserPids(), key$)
+    DeleteMapElement(gAutoThrottlePids(), key$)
+    ProcedureReturn #False
+  EndIf
+  owned = Bool(FindMapElement(gAutoThrottlePids(), key$))
+  If Not owned And Not enable : ProcedureReturn #False : EndIf
+  ProcessCpuTime100Ns(pid, @started)
+  If owned And started <> gAutoThrottlePids()\Started
+    DeleteMapElement(gAutoThrottlePids(), key$)
+    owned = #False
+  EndIf
+  If started = 0 : ProcedureReturn #False : EndIf
+  If enable
+    If owned
+      gAutoThrottlePids()\Reasons | reason
+    ElseIf QueryProcessEcoThrottle(pid) = 0 And SetProcessEcoThrottle(pid, #True)
+      gAutoThrottlePids(key$)\Started = started
+      gAutoThrottlePids()\Reasons = reason
+      ProcedureReturn #True
+    EndIf
+  ElseIf owned
+    gAutoThrottlePids()\Reasons & ~reason
+    If gAutoThrottlePids()\Reasons = 0 And SetProcessEcoThrottle(pid, #False)
+      DeleteMapElement(gAutoThrottlePids(), key$)
+      ProcedureReturn #True
+    EndIf
+  EndIf
+  ProcedureReturn #False
+EndProcedure
+
+Procedure ReleaseAutoThrottles(reasons.i)
+  Protected NewList pending.i()
+  ForEach gAutoThrottlePids()
+    If (gAutoThrottlePids()\Reasons & reasons) Or gAutoThrottlePids()\Reasons = 0
+      AddElement(pending())
+      pending() = Val(MapKey(gAutoThrottlePids()))
     EndIf
   Next
-  If MapSize(gHighCpuAutoThrottlePids()) > 0
-    ClearMap(gHighCpuAutoThrottlePids())
-  EndIf
-  If cleared > 0
-    LogAction("Auto Efficiency mode cleared for " + Str(cleared) + " process(es).")
-  EndIf
+  ForEach pending()
+    UpdateAutoThrottle(pending(), reasons, #False, 0)
+  Next
 EndProcedure
 
 Procedure StartHighCpuBatterySaverThrottleScan(force.i = #False)
@@ -1119,7 +1152,7 @@ Procedure StartHighCpuBatterySaverThrottleScan(force.i = #False)
       RemoveWindowTimer(#WindowMain, #TimerHighCpuThrottleFinish)
       gHighCpuThrottleSampling = #False
     EndIf
-    ClearHighCpuAutoThrottles()
+    ReleaseAutoThrottles(#AutoHighCpu)
     ProcedureReturn
   EndIf
   If gHighCpuThrottleSampling
@@ -1147,14 +1180,13 @@ Procedure FinishHighCpuBatterySaverThrottleScan()
   Protected key$
   Protected foregroundPid.i = ForegroundProcessId()
   Protected changed.i
-  Protected currentEcoState.i
   If IsWindow(#WindowMain)
     RemoveWindowTimer(#WindowMain, #TimerHighCpuThrottleFinish)
   EndIf
   gHighCpuThrottleSampling = #False
   gHighCpuThrottleLastScan = ElapsedMilliseconds()
   If HighCpuBatterySaverThrottleEligible() = #False
-    ClearHighCpuAutoThrottles()
+    ReleaseAutoThrottles(#AutoHighCpu)
     ProcedureReturn
   EndIf
   elapsedSeconds = (ElapsedMilliseconds() - gHighCpuThrottleStartTick) / 1000.0
@@ -1172,6 +1204,7 @@ Procedure FinishHighCpuBatterySaverThrottleScan()
         Continue
       EndIf
       If endSamples()\Pid = foregroundPid Or endSamples()\Pid = GetCurrentProcessId_()
+        UpdateAutoThrottle(endSamples()\Pid, #AutoHighCpu, #False, foregroundPid)
         Continue
       EndIf
       If IsHighCpuThrottleExcludedProcessName(endSamples()\Name)
@@ -1182,24 +1215,12 @@ Procedure FinishHighCpuBatterySaverThrottleScan()
       Else
         delta = 0
       EndIf
-      If delta > 0
-        cpuSeconds = delta / 10000000.0
-        cpuPercent = (cpuSeconds / elapsedSeconds) * 100.0
-        If cpuPercent >= #HighCpuThrottleThresholdPercent
-          If FindMapElement(gProcessEcoThrottleUserPids(), key$) = #False
-            If FindMapElement(gHighCpuAutoThrottlePids(), key$) = #False
-              currentEcoState = QueryProcessEcoThrottle(endSamples()\Pid)
-              If currentEcoState <> 1
-                If SetProcessEcoThrottle(endSamples()\Pid, #True)
-                  gHighCpuAutoThrottlePids(key$) = endSamples()\Pid
-                  changed + 1
-                EndIf
-              EndIf
-            Else
-              SetProcessEcoThrottle(endSamples()\Pid, #True)
-            EndIf
-          EndIf
-        EndIf
+      cpuSeconds = delta / 10000000.0
+      cpuPercent = (cpuSeconds / elapsedSeconds) * 100.0
+      If cpuPercent >= #HighCpuThrottleThresholdPercent
+        changed + UpdateAutoThrottle(endSamples()\Pid, #AutoHighCpu, #True, foregroundPid)
+      Else
+        UpdateAutoThrottle(endSamples()\Pid, #AutoHighCpu, #False, foregroundPid)
       EndIf
     EndIf
   Next
@@ -1220,10 +1241,14 @@ Procedure.i ApplyMaintenanceThrottling(enable.i, force.i = #False)
   If gSettings\ThrottleMaintenance = #False
     enable = #False
   EndIf
-  If force = #False And enable And gMaintenanceThrottleActive And now - gLastMaintenanceThrottleScan < #ThrottleScanMs
+  ; Foreground changes take priority over the slower maintenance cadence.
+  UpdateAutoThrottle(foregroundPid, #AutoMaintenance, #False, foregroundPid)
+  If Not enable
+    ReleaseAutoThrottles(#AutoMaintenance)
+    gMaintenanceThrottleActive = #False
     ProcedureReturn 0
   EndIf
-  If force = #False And enable = #False And gMaintenanceThrottleActive = #False
+  If force = #False And enable And gMaintenanceThrottleActive And now - gLastMaintenanceThrottleScan < #ThrottleScanMs
     ProcedureReturn 0
   EndIf
 
@@ -1241,10 +1266,8 @@ Procedure.i ApplyMaintenanceThrottling(enable.i, force.i = #False)
   If Process32First_(snapshot, @entry)
     Repeat
       exeName$ = PeekS(@entry\szExeFile[0])
-      If IsMaintenanceThrottleProcessName(exeName$) And entry\th32ProcessID <> foregroundPid
-        If SetProcessEcoThrottle(entry\th32ProcessID, enable)
-          changed + 1
-        EndIf
+      If IsMaintenanceThrottleProcessName(exeName$)
+        changed + UpdateAutoThrottle(entry\th32ProcessID, #AutoMaintenance, #True, foregroundPid)
       EndIf
     Until Process32Next_(snapshot, @entry) = #False
   EndIf
@@ -1272,7 +1295,11 @@ Procedure.s SchemeNameFromPowerCfgLine(line$)
   Protected p1.i = FindString(line$, "(", 1)
   Protected p2.i
   If p1
-    p2 = FindString(line$, ")", p1 + 1)
+    ; The name itself can contain parentheses, followed by an active marker.
+    p2 = Len(line$)
+    While p2 > p1 And Mid(line$, p2, 1) <> ")"
+      p2 - 1
+    Wend
     If p2 > p1
       ProcedureReturn Mid(line$, p1 + 1, p2 - p1 - 1)
     EndIf
@@ -1307,7 +1334,7 @@ Procedure RefreshSchemeCache()
       gSchemeGuidByName(LCase(name$)) = guid$
     EndIf
   Next
-  gSchemeCacheValid = #True
+  gSchemeCacheValid = Bool(MapSize(gSchemeNameByGuid()) > 0)
 EndProcedure
 
 ; Active plan GUID is read from powrprof when possible, then from powercfg.
@@ -1355,15 +1382,6 @@ Procedure.s GetSchemeNameByGuid(schemeGuid$, forceRefresh.i = #False)
   ProcedureReturn ""
 EndProcedure
 
-; Set one AC or DC power setting value through powercfg.
-Procedure.i SetSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, value.i)
-  Protected mode$ = "/SETDCVALUEINDEX "
-  If acMode
-    mode$ = "/SETACVALUEINDEX "
-  EndIf
-  ProcedureReturn RunPowerCfg(mode$ + schemeGuid$ + " " + subgroup$ + " " + setting$ + " " + Str(value))
-EndProcedure
-
 Procedure.i ParsePowerCfgIndex(value$, fallback.i)
   value$ = Trim(value$)
   If value$ = ""
@@ -1384,7 +1402,43 @@ Procedure.s ResolveSchemeGuidForApi(schemeGuid$)
   If LooksLikeGuidText(guid$)
     ProcedureReturn guid$
   EndIf
+  If guid$ = "SCHEME_CURRENT" : ProcedureReturn GetActiveSchemeGuid() : EndIf
+  If guid$ = "SCHEME_BALANCED" : ProcedureReturn "381b4222-f694-41f0-9685-ff5bb260df2e" : EndIf
   ProcedureReturn FindGuidInText(RunPowerCfgCapture("/QUERY " + guid$))
+EndProcedure
+
+; A successful command alone does not establish which scheme is now active.
+Procedure.i ActivateVerifiedScheme(schemeGuid$)
+  Protected expected$ = LCase(ResolveSchemeGuidForApi(schemeGuid$))
+  If expected$ = "" Or Not SetActiveSchemeByGuid(expected$) : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(LCase(GetActiveSchemeGuid()) = expected$)
+EndProcedure
+
+; A single /QH includes hidden aliases omitted by /ALIASES. Cache identifiers
+; only, never values. On unsupported systems keep the existing powercfg path.
+Procedure.s ResolvePowerSettingGuid(name$)
+  Static NewMap aliases.s()
+  Static loaded.i
+  Protected output$, previous$, line$, guid$, alias$, pos.i = 1, eol.i
+  If LooksLikeGuidText(name$) : ProcedureReturn name$ : EndIf
+  If Not loaded
+    loaded = #True
+    output$ = ReplaceString(RunPowerCfgCapture("/QH SCHEME_CURRENT"), #CR$, "")
+    While pos <= Len(output$)
+      eol = FindString(output$, #LF$, pos)
+      If eol = 0 : eol = Len(output$) + 1 : EndIf
+      line$ = Trim(Mid(output$, pos, eol - pos))
+      pos = eol + 1
+      If Left(line$, 11) = "GUID Alias:"
+        guid$ = FindGuidInText(previous$)
+        alias$ = Trim(Mid(line$, 12))
+        If guid$ <> "" And alias$ <> "" : aliases(alias$) = guid$ : EndIf
+      EndIf
+      previous$ = line$
+    Wend
+  EndIf
+  If FindMapElement(aliases(), name$) : ProcedureReturn aliases() : EndIf
+  ProcedureReturn ""
 EndProcedure
 
 Procedure.i ReadSchemeValueByApi(schemeGuid$, acMode.i, subgroup$, setting$, *value.Long)
@@ -1394,7 +1448,9 @@ Procedure.i ReadSchemeValueByApi(schemeGuid$, acMode.i, subgroup$, setting$, *va
   Protected resolvedScheme$ = ResolveSchemeGuidForApi(schemeGuid$)
   Protected result.i
   EnsurePowerApi()
-  If *value = 0 Or resolvedScheme$ = "" Or LooksLikeGuidText(subgroup$) = #False Or LooksLikeGuidText(setting$) = #False
+  subgroup$ = ResolvePowerSettingGuid(subgroup$)
+  setting$ = ResolvePowerSettingGuid(setting$)
+  If *value = 0 Or resolvedScheme$ = "" Or subgroup$ = "" Or setting$ = ""
     ProcedureReturn #False
   EndIf
   If SetGuidFromText(resolvedScheme$, @schemeGuid) = #False Or SetGuidFromText(subgroup$, @subgroupGuid) = #False Or SetGuidFromText(setting$, @settingGuid) = #False
@@ -1414,14 +1470,32 @@ Procedure.i ReadSchemeValueByApi(schemeGuid$, acMode.i, subgroup$, setting$, *va
   ProcedureReturn Bool(result = #ERROR_SUCCESS)
 EndProcedure
 
+; Avoid a separate process for every setting already at the requested value.
+; Changed, unsupported and unreadable settings still use the original writer.
+Procedure.i SetSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, value.i)
+  Protected mode$ = "/SETDCVALUEINDEX "
+  Protected current.l
+  If ReadSchemeValueByApi(schemeGuid$, acMode, subgroup$, setting$, @current) And current = value
+    ProcedureReturn 0
+  EndIf
+  If acMode
+    mode$ = "/SETACVALUEINDEX "
+  EndIf
+  ProcedureReturn RunPowerCfg(mode$ + schemeGuid$ + " " + subgroup$ + " " + setting$ + " " + Str(value))
+EndProcedure
+
 Procedure.i ReadSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, fallback.i)
-  Protected output$ = ReplaceString(RunPowerCfgCapture("/QUERY " + schemeGuid$ + " " + subgroup$ + " " + setting$), #CR$, "")
+  Protected output$
   Protected line$
   Protected label$ = "Current DC Power Setting Index:"
   Protected lowerLabel$
   Protected i.i
   Protected pos.i
   Protected apiValue.l
+  If ReadSchemeValueByApi(schemeGuid$, acMode, subgroup$, setting$, @apiValue)
+    ProcedureReturn apiValue & $FFFFFFFF
+  EndIf
+  output$ = ReplaceString(RunPowerCfgCapture("/QUERY " + schemeGuid$ + " " + subgroup$ + " " + setting$), #CR$, "")
   If acMode
     label$ = "Current AC Power Setting Index:"
   EndIf
@@ -1433,9 +1507,6 @@ Procedure.i ReadSchemeValue(schemeGuid$, acMode.i, subgroup$, setting$, fallback
       ProcedureReturn ParsePowerCfgIndex(Mid(line$, Len(label$) + 1), fallback)
     EndIf
   Next
-  If ReadSchemeValueByApi(schemeGuid$, acMode, subgroup$, setting$, @apiValue)
-    ProcedureReturn apiValue
-  EndIf
   ProcedureReturn fallback
 EndProcedure
 
@@ -1864,8 +1935,13 @@ Procedure.s DuplicateBaseScheme(baseGuid$, planName$, description$)
   output$ = RunPowerCfgCapture("/DUPLICATESCHEME " + baseGuid$)
   newGuid$ = FindGuidInText(output$)
   If newGuid$ <> ""
-    RunPowerCfg("/CHANGENAME " + newGuid$ + " " + QuoteArgument(planName$) + " " + QuoteArgument(description$))
+    If LCase(newGuid$) = LCase(baseGuid$) Or FindMapElement(gSchemeNameByGuid(), LCase(newGuid$))
+      ProcedureReturn ""
+    EndIf
     InvalidateSchemeCache()
+    If RunPowerCfg("/CHANGENAME " + newGuid$ + " " + QuoteArgument(planName$) + " " + QuoteArgument(description$)) <> 0
+      ProcedureReturn ""
+    EndIf
   EndIf
   ProcedureReturn newGuid$
 EndProcedure
@@ -1883,22 +1959,20 @@ Procedure.i EnsurePlanInstalled(index.i, baseGuid$)
 EndProcedure
 
 ; Delete only PowerPilot-owned and old prototype-owned plans.
-Procedure DeleteManagedPlanCopies()
-  Protected output$ = ReplaceString(RunPowerCfgCapture("/L"), #CR$, "")
-  Protected line$
-  Protected name$
-  Protected guid$
-  Protected i.i
-
-  For i = 1 To CountString(output$, #LF$) + 1
-    line$ = StringField(output$, i, #LF$)
-    guid$ = FindGuidInText(line$)
-    name$ = SchemeNameFromPowerCfgLine(line$)
-    If guid$ <> "" And IsManagedPlanName(name$)
-      RunPowerCfg("/DELETE " + guid$)
+Procedure.i DeleteManagedPlanCopies()
+  Protected activeGuid$, ok.i = #True
+  RefreshSchemeCache()
+  activeGuid$ = LCase(GetActiveSchemeGuid())
+  If Not FindMapElement(gSchemeNameByGuid(), activeGuid$) Or IsManagedPlanName(gSchemeNameByGuid())
+    ProcedureReturn #False
+  EndIf
+  ForEach gSchemeNameByGuid()
+    If IsManagedPlanName(gSchemeNameByGuid())
+      If RunPowerCfg("/DELETE " + MapKey(gSchemeNameByGuid())) <> 0 : ok = #False : EndIf
     EndIf
   Next
   InvalidateSchemeCache()
+  ProcedureReturn ok
 EndProcedure
 
 ; Create or refresh the three fixed plans from a chosen base. During force
@@ -1916,13 +1990,14 @@ Procedure.i CreateManagedPlansFromBase(baseGuid$, forceRebase.i = #False)
   If forceRebase
     activeGuid$ = GetActiveSchemeGuid()
     activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
+    If activeGuid$ = "" Or activeName$ = "" : ProcedureReturn #False : EndIf
     If IsManagedPlanName(activeName$)
-      SetActiveSchemeByGuid(baseGuid$)
+      If Not ActivateVerifiedScheme(baseGuid$) : ProcedureReturn #False : EndIf
       gCachedActiveGuid$ = ""
       gCachedActiveName$ = ""
       gLastObservedActiveGuid$ = ""
     EndIf
-    DeleteManagedPlanCopies()
+    If Not DeleteManagedPlanCopies() : ProcedureReturn #False : EndIf
   EndIf
 
   For i = 0 To 2
@@ -2049,15 +2124,15 @@ Procedure.s PreferredNormalPowerPlanGuid()
   Protected guid$ = LCase(gSettings\NormalPlanGuid)
   Protected name$
   If guid$ <> ""
-    name$ = GetSchemeNameByGuid(guid$, #True)
+    name$ = GetSchemeNameByGuid(guid$)
     If name$ <> "" And IsManagedPlanName(name$) = #False
       ProcedureReturn guid$
     EndIf
   EndIf
   If gSettings\NormalPlanName <> ""
-    guid$ = GetSchemeGuidByName(gSettings\NormalPlanName, #True)
+    guid$ = GetSchemeGuidByName(gSettings\NormalPlanName)
     If guid$ <> ""
-      name$ = GetSchemeNameByGuid(guid$, #True)
+      name$ = GetSchemeNameByGuid(guid$)
       If name$ <> "" And IsManagedPlanName(name$) = #False
         ProcedureReturn guid$
       EndIf
@@ -2077,7 +2152,7 @@ Procedure.i RestoreNormalPowerPlanForExit()
     ProcedureReturn #False
   EndIf
   normalGuid$ = PreferredNormalPowerPlanGuid()
-  If normalGuid$ <> "" And SetActiveSchemeByGuid(normalGuid$)
+  If normalGuid$ <> "" And ActivateVerifiedScheme(normalGuid$)
     gCachedActiveGuid$ = ""
     gCachedActiveName$ = ""
     gLastObservedActiveGuid$ = ""
@@ -2091,15 +2166,13 @@ Procedure.i RestoreNormalPowerPlanForStandardFollow()
   Protected activeGuid$ = GetActiveSchemeGuid()
   Protected activeName$ = GetSchemeNameByGuid(activeGuid$, #True)
   Protected normalGuid$
-  If activeGuid$ <> "" And IsManagedPlanName(activeName$) = #False
+  If activeGuid$ = "" Or activeName$ = "" : ProcedureReturn #False : EndIf
+  If Not IsManagedPlanName(activeName$)
     RememberNormalPowerPlan(activeGuid$, activeName$)
-    ProcedureReturn #False
-  EndIf
-  If IsManagedPlanName(activeName$) = #False
-    ProcedureReturn #False
+    ProcedureReturn #True
   EndIf
   normalGuid$ = PreferredNormalPowerPlanGuid()
-  If normalGuid$ <> "" And SetActiveSchemeByGuid(normalGuid$)
+  If normalGuid$ <> "" And ActivateVerifiedScheme(normalGuid$)
     gCachedActiveGuid$ = ""
     gCachedActiveName$ = ""
     gLastObservedActiveGuid$ = ""
@@ -2117,8 +2190,7 @@ Procedure.i InstallRefresh()
   gSettings\AutoStartWithApp = #True
   SaveSettings()
   If gSettings\UsePowerPilotPlans = #False
-    RestoreNormalPowerPlanForStandardFollow()
-    ProcedureReturn #True
+    ProcedureReturn RestoreNormalPowerPlanForStandardFollow()
   EndIf
   If ManagedPlansInstalled() = #False
     ProcedureReturn CreateManagedPlansFromBase(GetActiveSchemeGuid(), #False)
@@ -2133,14 +2205,25 @@ EndProcedure
 ; as a hidden helper so the main event loop, resizing, and spinner animation stay
 ; responsive while powercfg applies the plan changes.
 Procedure.i ApplyPlanFollowSettingOnce()
+  Protected i.i, baseGuid$, baseName$
   If gSettings\UsePowerPilotPlans = #False
-    RestoreNormalPowerPlanForStandardFollow()
-    ProcedureReturn #True
+    ProcedureReturn RestoreNormalPowerPlanForStandardFollow()
   EndIf
   If ManagedPlansInstalled() = #False
-    If CreateManagedPlansFromBase(GetActiveSchemeGuid(), #False) = #False
-      ProcedureReturn #False
+    If Not gSchemeCacheValid : ProcedureReturn #False : EndIf
+    baseGuid$ = GetActiveSchemeGuid()
+    baseName$ = GetSchemeNameByGuid(baseGuid$)
+    If baseName$ = "" : ProcedureReturn #False : EndIf
+    If IsManagedPlanName(baseName$)
+      baseGuid$ = PreferredNormalPowerPlanGuid()
+    Else
+      RememberNormalPowerPlan(baseGuid$, baseName$)
     EndIf
+    For i = 0 To 2
+      If GetSchemeGuidByName(gPlans(i)\Name) = "" And Not EnsurePlanInstalled(i, baseGuid$)
+        ProcedureReturn #False
+      EndIf
+    Next
   EndIf
   ; Interactive plan-follow toggles should be quick. Full managed-plan refresh
   ; is handled by install, hidden startup, and settings save paths; the toggle
@@ -2154,8 +2237,7 @@ EndProcedure
 ; plan use is enabled.
 Procedure.i ApplyHiddenStartupSettings()
   If gSettings\UsePowerPilotPlans = #False
-    RestoreNormalPowerPlanForStandardFollow()
-    ProcedureReturn #True
+    ProcedureReturn RestoreNormalPowerPlanForStandardFollow()
   EndIf
   If ManagedPlansInstalled() = #False
     ProcedureReturn CreateManagedPlansFromBase(GetActiveSchemeGuid(), #False)
@@ -2163,35 +2245,17 @@ Procedure.i ApplyHiddenStartupSettings()
   ProcedureReturn Bool(ApplyFullPlanSettingsToManagedPlans() = 3)
 EndProcedure
 
-; Uninstall/cleanup path. If a managed plan is active, switch to Balanced before
-; deleting owned plans.
+; Switch away from managed plans and verify the actual target before cleanup.
 Procedure.i CleanupManagedPlans()
-  Protected output$ = ReplaceString(RunPowerCfgCapture("/L"), #CR$, "")
-  Protected line$
-  Protected name$
-  Protected guid$
   Protected activeGuid$ = GetActiveSchemeGuid()
   Protected active$ = GetSchemeNameByGuid(activeGuid$, #True)
-  Protected i.i
-
+  If activeGuid$ = "" Or active$ = "" : ProcedureReturn #False : EndIf
   If IsManagedPlanName(active$)
-    SetActiveSchemeByGuid("381b4222-f694-41f0-9685-ff5bb260df2e")
+    If Not ActivateVerifiedScheme(PreferredNormalPowerPlanGuid()) : ProcedureReturn #False : EndIf
     gCachedActiveGuid$ = ""
     gCachedActiveName$ = ""
   EndIf
-
-  For i = 1 To CountString(output$, #LF$) + 1
-    line$ = StringField(output$, i, #LF$)
-    guid$ = FindGuidInText(line$)
-    If guid$ <> ""
-      name$ = SchemeNameFromPowerCfgLine(line$)
-      If IsManagedPlanName(name$)
-        RunPowerCfg("/DELETE " + guid$)
-      EndIf
-    EndIf
-  Next
-
-  InvalidateSchemeCache()
+  If Not DeleteManagedPlanCopies() : ProcedureReturn #False : EndIf
   LogAction("Managed PowerPilot and legacy Codex plans removed.")
   ProcedureReturn #True
 EndProcedure
@@ -2199,15 +2263,18 @@ EndProcedure
 ; Activate a fixed PowerPilot plan, recreating missing managed plans if needed.
 Procedure.i ActivatePlanByName(planName$)
   Protected guid$ = GetSchemeGuidByName(planName$)
+  Protected index.i
   If guid$ = ""
-    CreateManagedPlans()
+    index = PlanIndexByName(planName$)
+    If index < 0 Or Not gSchemeCacheValid : ProcedureReturn #False : EndIf
+    If Not EnsurePlanInstalled(index, PreferredNormalPowerPlanGuid()) : ProcedureReturn #False : EndIf
     guid$ = GetSchemeGuidByName(planName$)
   EndIf
   If guid$ = ""
     LogAction("Plan is not installed: " + planName$)
     ProcedureReturn #False
   EndIf
-  If SetActiveSchemeByGuid(guid$)
+  If ActivateVerifiedScheme(guid$)
     gSettings\LastPlan = NormalizePlanName(planName$)
     SaveSettings()
     gCachedActiveGuid$ = ""

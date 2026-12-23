@@ -277,9 +277,8 @@ Use PowerPilot plans:
   PowerPilot preserves the current display brightness for the active power
   source during the switch, so the screen should not jump to full brightness
   unless it was already at full brightness.
-  Normal toggles activate the matching plan without rewriting all managed
-  plans; full refresh happens during install, hidden startup, and settings
-  saves.
+  Normal toggles reuse existing plans and create only missing ones. Full
+  refresh happens during install, hidden startup, and settings saves.
 
 - Unchecked
   PowerPilot leaves standard Windows plans active. It can still observe battery
@@ -505,6 +504,10 @@ Sampling and Estimates:
 
 - Log every
   Minutes between saved battery rows when logging is enabled.
+  Some laptops toggle the charging flag at 100% while drawing no charge.
+  PowerPilot still updates live readings. When the battery stays full and
+  idle on AC, these flags follow the normal logging interval. Reconnecting
+  power, running a battery test or requesting a sample can still add rows.
   In hidden Deep idle saver mode, log writes happen on the next 5-minute
   wake, so a shorter log interval will not wake the app by itself.
 
@@ -539,7 +542,12 @@ Sampling and Estimates:
 - Reset log
   Clears retained battery rows, graph history, and current estimate learning.
 
-Retained Log:
+Retained Log
+
+The log opens at the newest entries. Each page holds up to 100 rows.
+Older and Newer move one page at a time. Oldest and Latest jump to the
+ends of the seven-day history. If you are reading an earlier page, new
+samples are still recorded. Choose Latest to follow them again.
 
 The table shows retained row types:
 
@@ -566,11 +574,12 @@ Columns include:
 Buttons:
 
 - Copy rows
-  Copies selected visible rows. If no row is selected, it copies the newest
-  visible row.
+  Copies selected rows from this page. If no row is selected, it copies
+  the newest row on this page.
 
 - Copy CSV
-  Copies the full retained CSV log.
+  Copies the full retained CSV log across all pages, including hidden columns
+  and markers.
 
 
 10. Battery Graph Tab
@@ -799,10 +808,13 @@ Workflow:
   switches, resets the display idle timer at every stage change, and nudges it
   shortly before the active plan would dim or turn off the panel. If brightness
   changes during the run, PowerPilot stops and logs the reason instead of
-  silently forcing the display back. The popup countdown includes seconds. The
-  report shows whether Energy Saver was on and what brightness was measured in
-  each half, because the standard Windows baseline can already include Energy
-  Saver or a different brightness level.
+  silently forcing the display back. A failed plan switch, a different active
+  plan during measurement, or loss of battery capacity readings at a stage
+  boundary also stops the test. Temporary plan changes preserve your saved
+  preference. The normal plan on exit setting still takes priority.
+  The popup countdown includes seconds. The report shows whether Energy Saver
+  was on and what brightness was measured in each half. The standard Windows
+  plan can already include Energy Saver or a different brightness level.
   The report also adds a recommendation. If both halves are high compared with
   best retained log rows at the same brightness, treat the result as likely
   display/GPU/platform idle drift instead of a plan-only problem.

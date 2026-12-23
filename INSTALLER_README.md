@@ -112,7 +112,7 @@ The log can include:
 Main settings:
 
 - `Log samples`: turn retained battery sample logging on or off.
-- `Log every`: how often a battery row is saved. Active only when `Log samples` is checked.
+- `Log every` sets the interval for saving battery rows when `Log samples` is checked. A full battery at zero charge and discharge follows this interval even if its charging flag switches repeatedly on AC.
 - `Read every`: how often detailed battery data is read while the window is open. The default is 60 seconds; cheap Windows status checks catch plug/charge changes between detailed reads, and tray mode backs off to about 5 minutes.
 - `Empty at`: the percent used as the empty point for PowerPilot estimates. It can be 0%; Windows low and critical battery behavior is on the Battery Saver tab.
 - `Full at`: the percent used as the full point for discharging estimates and the target for charging estimates.
@@ -123,10 +123,10 @@ Main settings:
 
 PowerPilot keeps a capped learned charging rate in user settings, up to 32 recent charging-learning updates, so future time-to-full estimates can start closer before fresh charging history builds.
 
-Copy buttons:
+The log shows up to 100 rows per page. Use `Older` and `Newer` to change pages, or `Oldest` and `Latest` to jump to either end of the history.
 
-- `Copy rows`: copies selected rows, or the newest visible row if nothing is selected.
-- `Copy CSV`: copies the full retained CSV.
+- `Copy rows` copies selected rows, or the newest row on this page if nothing is selected.
+- `Copy CSV` copies the full retained CSV.
 
 ### Battery Stats
 
@@ -230,7 +230,7 @@ The installer:
 - checks that installer and cleanup helper processes have exited
 - supports repair and uninstall from Windows Apps/Programs
 
-The uninstaller removes installed files, the startup entry, PowerPilot-owned plans, and old prototype `Codex *` plans.
+The uninstaller removes installed files, the startup entry, and plans matching the three PowerPilot names or known legacy PowerPilot and Codex names. Cleanup verifies that a standard Windows plan is active before removing managed plans. A custom plan with an identical managed name cannot be distinguished by name.
 
 ## Hidden Local Helpers
 
