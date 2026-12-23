@@ -590,6 +590,9 @@ Buttons:
 The Battery Graph tab shows live battery status, time estimates, and a retained
 history graph.
 
+Use the mouse wheel over the graph to scroll the page. To change the time
+range shown on the graph, open History and choose a range.
+
 Live Status:
 
 - Battery

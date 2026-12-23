@@ -1,7 +1,7 @@
 #define AppName "PowerPilot"
-#define AppVersion "1.3.2612.32476"
-#define AppExeName "PowerPilot_V1.3.2612.32476.exe"
-#define AppSetupName "PowerPilot_V1.3.2612.32476_Setup.exe"
+#define AppVersion "1.3.2612.32483"
+#define AppExeName "PowerPilot_V1.3.2612.32483.exe"
+#define AppSetupName "PowerPilot_V1.3.2612.32483_Setup.exe"
 #define AppPublisher "Dofta"
 #define AppURL "https://github.com/JTorset66/PowerPilot"
 #define AppRunKey "PowerPilot"
@@ -25,7 +25,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 OutputDir=build
-OutputBaseFilename=PowerPilot_V1.3.2612.32476_Setup
+OutputBaseFilename=PowerPilot_V1.3.2612.32483_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

@@ -4,6 +4,25 @@ Keep this file as the copy/paste source for GitHub Releases. Add new releases at
 
 ---
 
+## PowerPilot v1.3.2612.32483
+
+### Scroll over the battery graph
+
+The mouse wheel now scrolls the Graph page even when the pointer is over the chart. Scrolling leaves the zoom, history range and markers unchanged. To change the time range, open **History** and select a range.
+
+At 125% zoom, the chart and surrounding page scrolled the same distance in both directions. Both GUI test runs passed the graph check, ten dropdown checks and 288 layout checks.
+
+### Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32483_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32483_Setup.exe` | `232f4927ceb2972720e0097e8e988ac5fc44cae0d9d5251480a1c38e09dedb1e` |
+| `PowerPilot_V1.3.2612.32483.exe` | `834ff95107acad2d5ab12327578cadb54460a0d8ccd9619573bd20173dd10dbe` |
+
+---
+
 ## PowerPilot v1.3.2612.32476
 
 ### Scroll without changing settings

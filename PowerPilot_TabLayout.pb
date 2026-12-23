@@ -333,6 +333,18 @@ Procedure.i LayoutLog(w.i, h.i)
   ProcedureReturn y+32
 EndProcedure
 
+; PureCanvas consumes wheel input. The battery graph has no scrolling of
+; its own, so let the inner scroll area handle each original message once.
+Procedure.i BatteryGraphCallback(hwnd.i, message.i, wParam.i, lParam.i, subclassId.i, refData.i)
+  Select message
+    Case #WM_MOUSEWHEEL, #WM_MOUSEHWHEEL
+      ProcedureReturn SendMessage_(GetParent_(hwnd), message, wParam, lParam)
+    Case #WM_NCDESTROY
+      RemoveWindowSubclass(hwnd, @BatteryGraphCallback(), subclassId)
+  EndSelect
+  ProcedureReturn DefSubclassProc(hwnd, message, wParam, lParam)
+EndProcedure
+
 Procedure.i LayoutGraph(w.i, h.i)
   Protected half.i = TabColumnWidth(w,280), right.i = w-half, wide.i = Bool(right > 0)
   Protected y.i, chart.i, liveLabel.i = ClampInt(half-212,108,168), estimateLabel.i = ClampInt(half-216,96,128)
@@ -351,6 +363,7 @@ Procedure.i LayoutGraph(w.i, h.i)
     TextGadget(#GadgetBatteryCharging, 0, 0, 1, 1, "")
     HideGadget(#GadgetBatteryCharging, #True)
     CanvasGadget(#GadgetBatteryGraph, 0, 0, 400, 200)
+    SetWindowSubclass(GadgetID(#GadgetBatteryGraph), @BatteryGraphCallback(), 1, 0)
   EndIf
   If Not wide : y = 272 : EndIf
   gFrameBatteryEstimate = TabSection(right, y, half, "Time estimates")

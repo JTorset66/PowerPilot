@@ -464,5 +464,35 @@ Until keyEvent = 0
 If GetGadgetState(#GadgetZoom) <> 2 Or SendMessage_(combo,#CB_GETDROPPEDSTATE,0,0) : End 128 : EndIf
 HandleAction(#GadgetZoom)
 WriteStringN(out,"Click selection, keyboard opening, open-list scrolling and wheel after closing passed.")
+
+; With a restored window at 125%, scrolling over the battery graph must
+; move the page by exactly the same amount as scrolling beside the graph.
+Global graphCanvas.i = GadgetID(#GadgetBatteryGraph), graphStart.i, graphDown.i
+Global graphHours.i = GetGadgetState(#GadgetBatteryGraphHours)
+Global graphMarkers.i = GetGadgetState(#GadgetBatteryGraphShowMarkers)
+SetGadgetState(#GadgetZoom,4)
+HandleAction(#GadgetZoom)
+ResizeWindow(#WindowMain,#PB_Ignore,#PB_Ignore,#MainWindowBaseWidth,#MainWindowBaseHeight)
+SetGadgetState(#GadgetPanel,#TabBatteryGraph)
+ApplyMainWindowLayoutScale()
+SelectElement(gThemePageContainers(),#TabBatteryGraph)
+container = gThemePageContainers()
+SetGadgetAttribute(container,#PB_ScrollArea_Y,0)
+GetWindowRect_(graphCanvas,@itemRect)
+wheelPoint = (((itemRect\top+itemRect\bottom)/2)<<16) | (((itemRect\left+itemRect\right)/2)&$FFFF)
+graphStart = GetGadgetAttribute(container,#PB_ScrollArea_Y)
+SendMessage_(GetParent_(graphCanvas),#WM_MOUSEWHEEL,wheelDown,wheelPoint)
+graphDown = GetGadgetAttribute(container,#PB_ScrollArea_Y)
+If graphDown <= graphStart : End 129 : EndIf
+SetGadgetAttribute(container,#PB_ScrollArea_Y,graphStart)
+SendMessage_(graphCanvas,#WM_MOUSEWHEEL,wheelDown,wheelPoint)
+If GetGadgetAttribute(container,#PB_ScrollArea_Y) <> graphDown : End 130 : EndIf
+SendMessage_(graphCanvas,#WM_MOUSEWHEEL,wheelUp,wheelPoint)
+If GetGadgetAttribute(container,#PB_ScrollArea_Y) <> graphStart : End 131 : EndIf
+If gSettings\TabZoom <> 125 Or GetGadgetState(#GadgetBatteryGraphHours) <> graphHours Or GetGadgetState(#GadgetBatteryGraphShowMarkers) <> graphMarkers : End 132 : EndIf
+SetGadgetState(#GadgetPanel,0)
+SetGadgetState(#GadgetZoom,2)
+HandleAction(#GadgetZoom)
+WriteStringN(out,"Battery graph wheel matched page scrolling in both directions. Zoom, history and markers stayed unchanged.")
 CloseFile(out)
 End 0

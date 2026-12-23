@@ -2,7 +2,24 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build **v1.3.2612.32476**.
+Current release build **v1.3.2612.32483**.
+
+## Scroll over the battery graph
+
+The mouse wheel now scrolls the Graph page even when the pointer is over the chart. Scrolling leaves the zoom, history range and markers unchanged. To change the time range, open **History** and select a range.
+
+At 125% zoom, the chart and surrounding page scrolled the same distance in both directions. Both GUI test runs passed the graph check, ten dropdown checks and 288 layout checks.
+
+## Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.32483_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.32483_Setup.exe` | `232f4927ceb2972720e0097e8e988ac5fc44cae0d9d5251480a1c38e09dedb1e` |
+| `PowerPilot_V1.3.2612.32483.exe` | `834ff95107acad2d5ab12327578cadb54460a0d8ccd9619573bd20173dd10dbe` |
+
+[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## Scroll without changing settings
 
@@ -11,17 +28,6 @@ Current release build **v1.3.2612.32476**.
 - Fixed a shortcut conflict that could prevent Enter from confirming an open list.
 
 All ten dropdowns passed wheel checks in both directions. Each GUI test run also covered 288 layouts.
-
-## Windows x64 downloads
-
-Run `PowerPilot_V1.3.2612.32476_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
-
-| File | SHA-256 |
-| --- | --- |
-| `PowerPilot_V1.3.2612.32476_Setup.exe` | `869e0399fef19eba3b761be4d73296d0a456b90098373af1fcd89bd78948496e` |
-| `PowerPilot_V1.3.2612.32476.exe` | `a4bd8bf1eb01717a0b0e4a019882a9a0688697f11a6c2d6c64a9918ee1f217c8` |
-
-[Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 
 ## A better fit for restored windows
 
