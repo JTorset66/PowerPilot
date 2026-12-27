@@ -1,6 +1,6 @@
 # PowerPilot
 
-[Download PowerPilot v1.3.2612.32505 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.32505) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
+[Download PowerPilot v1.3.2612.38670 for Windows x64](https://github.com/JTorset66/PowerPilot/releases/tag/v1.3.2612.38670) · [Release notes and checksums](RELEASE_NOTES_v1.3.md)
 
 PowerPilot is a Windows x64 tray app for three things:
 
@@ -36,21 +36,13 @@ The Overview tab answers: "What is PowerPilot doing right now?"
 - `Latest action` shows the most recent automatic or manual thing PowerPilot did.
 - `Hardware` summarizes CPU, memory, graphics, and display state.
 - `Battery Runtime` summarizes watts, estimates, learned full-run runtime, capacity, and wear.
-- `PowerPilot` shows read/log cadence, app battery cost sampling, Energy Saver policy, and startup controls.
+- **PowerPilot activity** shows the read and log intervals, app power estimates and Energy Saver policy.
 
-Useful settings:
+Pages fill the window at every zoom. In narrow windows the tabs wrap, sections stack and scroll bars appear when needed. **Hide to tray** keeps PowerPilot running. **Exit** closes it.
 
-- `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
-- `Keep settings` keeps your PowerPilot settings during reinstall or update.
-- **Screen saver mode** keeps the display powered on all three PowerPilot plans, including while locked, on AC and battery. Choose any saver, wait time and sign-in behavior in **Screen saver settings**. Choose Blank for a black screen. With None, the desktop stays visible. Sleep, lid actions and monitor firmware still apply.
-  Clear the option to restore the display timers. It survives app exit. Local recovery data stays in `blank-screen.ini` for compatibility with older versions. Windows keeps your chosen saver. Old forced-Blank backups restore the previous saver if Blank is still selected.
-- **Zoom** on Overview sets the tab content size from 80% to 200% relative to Windows display scaling. When you resize or restore the window, each tab centers its sections together and stacks them where needed. Labels stay aligned with their fields. The graph and log can use extra width. Zoom stays fixed.
-- Scrolling over a closed dropdown leaves its setting unchanged. Click the dropdown or press **F4** to open it before choosing an option.
-- Scroll over the battery graph to move the page. Use **History** to change the graph’s time range.
-- `Show tips` enables hover explanations in the app.
-- `Theme` can follow the Windows app theme or force PowerPilot to Light or Dark.
+Click the PowerPilot icon at the top left or press **Alt+Space** or **Alt+W** for the window menu. You can center the window, restore its default size or use either half of the screen. Windows 11 also offers Snap layouts when you hover over Maximize.
 
-PowerPilot waits briefly before saving changes to startup, settings retention, tips and background processing so that rapid clicks save the final choice.
+Use **Settings** at the right end of the tabs for general preferences. **Alt+V** opens zoom choices and **Alt+T** opens theme choices. Plan, battery, log, graph and test options stay on their own tabs.
 
 The main window uses native PureBasic tabs for navigation. The tab page itself
 is sized to PureBasic's reported panel item area, while section boxes use
@@ -72,7 +64,7 @@ PowerPilot owns exactly three plans:
 
 The plan list selects the PowerPilot plan that Windows is actually using when a managed plan is active. Select a different row only when you want to edit that plan, adjust its values, then click `Save plan`.
 
-When `Use PowerPilot plans` is changed, a small rotating circle replaces the checkbox while PowerPilot activates the matching plan. Normal toggles do not rewrite all PowerPilot plans; full refresh stays with install, hidden startup, and settings-save paths. When unchecked, the PowerPilot plan editor is ghosted because those settings do not affect the active standard Windows plan. The plan-list column headers are static labels, so they do not pick up native light-blue hover highlighting.
+When `Use PowerPilot plans` is changed, a small rotating circle replaces the checkbox while PowerPilot activates the matching plan. Normal toggles do not rewrite all PowerPilot plans; full refresh stays with install, hidden startup, and settings-save paths. When unchecked, the PowerPilot plan editor is ghosted because those settings do not affect the active standard Windows plan. The plan columns stay fixed. Both Plans and Log use alternating row colors and highlight the selection in the theme accent. Click a selected row to clear it. In Log, the other selected rows stay marked. In Plans, this disables editing until you select a plan. The active power plan stays the same.
 
 Plan tuning fields:
 
@@ -172,11 +164,9 @@ The Battery Stats tab answers: "What happened today?"
 - `Today` shows battery range, active on-battery time, active drain, wear, and cycle count.
 - `Visible Log Columns` hides or shows optional columns in the PowerPilot Log tab: average time, now/rate, Windows time, plugged-in state, battery watts, screen event, laptop brightness, and marker rows including app, screen, Energy Saver, and Battery Test entries.
 - `Battery Analysis` shows when analysis last ran, the retained rows/spans pulled, the covered time interval, stable capacity, normal power, runtime, calibration, charging, and a local stats-helper note. `Refresh analysis` forces a fresh battery read/log row before rebuilding it.
-- `Export settings` and `Import settings` save or restore PowerPilot settings as an INI file.
 
 `Avg active drain` is the average battery drop per hour while the laptop was awake and on battery. `Total battery used today` adds up each on-battery discharging period. Example: 80% to 60% counts as 20%; after charging back to 90%, 90% to 70% counts as another 20%. Recharging does not subtract from the total, so the value can go over 100% in one day.
 
-Settings backup is optional. Normal reinstall/update keeps settings when `Keep settings` is enabled.
 
 ### Power Use
 
@@ -244,6 +234,18 @@ It includes:
 - `Important Boundaries`: what PowerPilot cannot directly measure, including CPU package watts, display watts, fan power, temperature, Wi-Fi, storage, GPU load, and other apps
 
 This tab is intended as an in-app reference so the main behavior is understandable without opening external docs.
+
+### Settings
+
+- **Appearance** follows Windows or uses Light, Dark, Teal, Sky blue, Sage, Lavender, Rose, Peach or Amber. Select **Strong colors** for a deeper tint on the seven color themes.
+- **Window and zoom** shows PowerPilot and Windows scaling. **Fit** adjusts text and control sizes as you resize the window. A fixed percentage from 80% to 200% keeps them the same size while sections move and grow.
+- **Save size and position** remembers the current window and screen for the next start, including maximized windows. **Reset** returns to opening centered. PowerPilot fits the window inside the available screen area when you finish moving or resizing it and when displays change.
+- **Startup and tips** controls starting in the tray at sign-in and showing hover help.
+- **Saved settings** keeps preferences and edited plans during updates when **Keep settings on reinstall** is selected. **Export settings** and **Import settings** back up and restore an INI file.
+- **Screen saver mode** keeps the display powered on all three PowerPilot plans, including while locked, on AC and battery. Choose any saver, wait time and sign-in behavior in **Screen saver settings**. Choose Blank for a black screen. With None, the desktop stays visible. Sleep, lid actions and monitor firmware still apply.
+  Clear the option to restore the display timers. It survives app exit. Local recovery data stays in `blank-screen.ini` for compatibility with older versions. Windows keeps your chosen saver. Old forced-Blank backups restore the previous saver if Blank is still selected.
+
+Changes to startup, settings retention and tips save after a short pause. To change a list, click it or press F4 first. The wheel scrolls the page over a closed list or graph. Use **History** to change the graph's time range.
 
 ## Default Plan Behavior
 

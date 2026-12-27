@@ -181,62 +181,40 @@ Procedure StoreUiBaseLayout()
 EndProcedure
 
 Procedure ApplyPlanListColumnWidths()
-  Protected listWidth.i
-  Protected listX.i
-  Protected headerY.i
-  Protected headerHeight.i
   Protected planWidth.i
   Protected installedWidth.i
   Protected purposeWidth.i
-  Protected inset.i
+  Protected client.RECT
   If IsGadget(#GadgetPlanList) = #False
     ProcedureReturn
   EndIf
-  HidePlanListNativeHeader()
   ; The Purpose text is the useful part of this list, so it receives all spare
   ; width after the fixed Plan and Installed columns are sized for their labels.
-  listWidth = GadgetWidth(#GadgetPlanList)
-  listX = GadgetX(#GadgetPlanList)
-  inset = UiScaledCoord(4, gUiScale)
+  GetClientRect_(GadgetID(#GadgetPlanList), @client)
   planWidth = UiScaledCoord(156, gUiScale)
   installedWidth = UiScaledCoord(80, gUiScale)
-  purposeWidth = listWidth - planWidth - installedWidth - UiScaledCoord(12, gUiScale)
+  purposeWidth = DesktopUnscaledX(client\right) - planWidth - installedWidth - 1
   If purposeWidth < UiScaledCoord(96, gUiScale)
     purposeWidth = UiScaledCoord(96, gUiScale)
   EndIf
   SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, planWidth, 0)
   SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, installedWidth, 1)
   SetGadgetItemAttribute(#GadgetPlanList, #PB_Ignore, #PB_ListIcon_ColumnWidth, purposeWidth, 2)
-  If IsGadget(#GadgetPlanListHeaderPlan) And IsGadget(#GadgetPlanListHeaderInstalled) And IsGadget(#GadgetPlanListHeaderPurpose)
-    headerY = GadgetY(#GadgetPlanListHeaderPlan)
-    headerHeight = GadgetHeight(#GadgetPlanListHeaderPlan)
-    ResizeGadget(#GadgetPlanListHeaderPlan, listX + inset, headerY, planWidth - inset, headerHeight)
-    ResizeGadget(#GadgetPlanListHeaderInstalled, listX + planWidth, headerY, installedWidth, headerHeight)
-    ResizeGadget(#GadgetPlanListHeaderPurpose, listX + planWidth + installedWidth, headerY, purposeWidth, headerHeight)
-  EndIf
 EndProcedure
 
-Procedure HidePlanListNativeHeader()
-  Protected style.i
-  If IsGadget(#GadgetPlanList) = #False
-    ProcedureReturn
-  EndIf
-  style = GetWindowLongPtr_(GadgetID(#GadgetPlanList), #GWL_STYLE)
-  If (style & #LVS_NOCOLUMNHEADER) = 0
-    SetWindowLongPtr_(GadgetID(#GadgetPlanList), #GWL_STYLE, style | #LVS_NOCOLUMNHEADER)
-    SetWindowPos_(GadgetID(#GadgetPlanList), 0, 0, 0, 0, 0, #SWP_NOMOVE | #SWP_NOSIZE | #SWP_NOZORDER | #SWP_NOACTIVATE | #SWP_FRAMECHANGED)
-  EndIf
-EndProcedure
 
-Procedure ApplyPanelTabSpacing()
+Procedure ApplyPanelTabSpacing(width.i)
   Protected paddingX.i = DesktopScaledX(10)
   Protected paddingY.i = DesktopScaledY(7)
   If IsGadget(#GadgetPanel) = #False
     ProcedureReturn
   EndIf
-  ; TCM_SETPADDING spaces the native tab captions without changing tab styles.
-  ; Style mutations such as TCS_BUTTONS can disturb TextGadget backgrounds on
-  ; PureBasic panel pages.
+  ; Allow closer captions in a narrow window. Windows still measures and
+  ; wraps the labels in the shell font at the current display scale.
+  If width < #MainWindowBaseWidth : paddingX = DesktopScaledX(6) : EndIf
+  ; TCM_SETMINTABWIDTH keeps short titles such as Log from taking as
+  ; much space as longer ones when the header is narrow.
+  SendMessage_(GadgetID(#GadgetPanel), $1331, 0, DesktopScaledX(46))
   SendMessage_(GadgetID(#GadgetPanel), $132B, 0, (paddingX & $FFFF) | ((paddingY & $FFFF) << 16))
   InvalidateRect_(GadgetID(#GadgetPanel), 0, #True)
 EndProcedure
@@ -246,7 +224,7 @@ Procedure BeginThemeTab()
   container = ScrollAreaGadget(#PB_Any, 0, 0, 600, 400, 600, 400, 32, #PB_ScrollArea_BorderLess)
   AddElement(gThemePageContainers())
   gThemePageContainers() = container
-  gTabSurfaces(ListSize(gThemePageContainers()))\Pane = GetParent_(GadgetID(container))
+  HideGadget(container, #True)
 EndProcedure
 
 Procedure.s PanelTabTitle(index.i)
@@ -260,15 +238,15 @@ Procedure.s PanelTabTitle(index.i)
     Case 6 : ProcedureReturn "Power use"
     Case 7 : ProcedureReturn "Battery test"
     Case 8 : ProcedureReturn "About"
+    Case #TabSettings : ProcedureReturn "Settings"
   EndSelect
   ProcedureReturn ""
 EndProcedure
 
-; Let the native tab control measure, wrap and hit-test the headers. Draw
-; its strip as one surface so Windows does not add square bevels between
-; the tabs or a second rectangular frame around the rounded page.
+; Windows measures and hit-tests each caption. Only the header is painted
+; here. Each full-width page paints its own background and sections.
 Procedure PaintPanelTabs(hwnd.i, dc.i)
-  Protected saved.i, rc.RECT, page.RECT, item.RECT, title$, i.i
+  Protected saved.i, rc.RECT, item.RECT, title$, i.i
   Protected active.i = SendMessage_(hwnd, #TCM_GETCURSEL, 0, 0)
   Protected focus.i = -1, mid.i, span.i = DesktopScaledX(14)
   Protected corner.i = DesktopScaledX(12), accent.i = DesktopScaledY(2)
@@ -276,12 +254,6 @@ Procedure PaintPanelTabs(hwnd.i, dc.i)
   If Not dc : ProcedureReturn : EndIf
   saved = SaveDC_(dc)
   GetClientRect_(hwnd,@rc)
-  ; PureBasic rounds the pane to logical pixels. Its actual bounds can
-  ; differ by a pixel from TCM_ADJUSTRECT at fractional display scaling.
-  If active >= 0 And active < 9 And GetWindowRect_(gTabSurfaces(active+1)\Pane,@page)
-    MapWindowPoints_(0,hwnd,@page,2)
-    ExcludeClipRect_(dc,page\left,page\top,page\right,page\bottom)
-  EndIf
   SelectObject_(dc, GetStockObject_(#NULL_PEN))
   SelectObject_(dc, brush)
   SetDCBrushColor_(dc, gThemeBackColor)
@@ -327,6 +299,24 @@ Procedure PaintRoundedPanel(dc.i, *box.RECT, radius.i, stroke.i, edge.i, fill.i,
   EndWith
 EndProcedure
 
+; Draw just beyond the control edge on its parent. Leave native focus
+; rings, text, keyboard behavior and button states untouched.
+Procedure PaintControlOutlines(page.i, dc.i)
+  Protected *surface.TabPageSurface = @gTabSurfaces(page)
+  Protected rc.RECT, edge.i = ClampInt(DesktopScaledX(2)/2, 1, 3)
+  ForEach *surface\Controls()
+    rc = *surface\Controls()\Bounds
+    InflateRect_(@rc, edge, edge)
+    If Not RectVisible_(dc, @rc) : Continue : EndIf
+    If IsWindowEnabled_(*surface\Controls()\Hwnd)
+      SetDCBrushColor_(dc, gThemeControlEdge)
+    Else
+      SetDCBrushColor_(dc, gThemeRuleColor)
+    EndIf
+    RoundRect_(dc, rc\left, rc\top, rc\right+1, rc\bottom+1, edge*4, edge*4)
+  Next
+EndProcedure
+
 Procedure PaintTabSurface(page.i, dc.i)
   Protected *surface.TabPageSurface = @gTabSurfaces(page)
   Protected rc.RECT, rule.RECT, saved.i
@@ -348,7 +338,7 @@ Procedure PaintTabSurface(page.i, dc.i)
       If gThemeFrames()\Page <> page : Continue : EndIf
       rc = gThemeFrames()\Bounds
       If Not RectVisible_(dc,@rc) : Continue : EndIf
-      PaintRoundedPanel(dc, @rc, radius, thin, gThemeSectionEdge, gThemeSectionColor, thin)
+      PaintRoundedPanel(dc, @rc, radius, edge, gThemeSectionEdge, gThemeSectionColor, thin)
       rule\left = rc\left + *surface\Inset
       rule\right = rc\right - *surface\Inset
       rule\top = rc\top + UiDpiScaleY(35)
@@ -358,13 +348,14 @@ Procedure PaintTabSurface(page.i, dc.i)
       SetDCBrushColor_(dc, gThemeAccentColor)
       RoundRect_(dc, rule\left, rule\top, rule\left+UiDpiScaleX(28), rule\top+accent, accent, accent)
     Next
+    PaintControlOutlines(page, dc)
   EndIf
   RestoreDC_(dc, saved)
 EndProcedure
 
 Procedure DrawThemeFrames(page.i = 0)
   If page = 0 And IsGadget(#GadgetPanel) : page = GetGadgetState(#GadgetPanel)+1 : EndIf
-  If page >= 1 And page <= 9 And gTabSurfaces(page)\Host
+  If page >= 1 And page <= #MainTabCount And gTabSurfaces(page)\Host
     InvalidateRect_(gTabSurfaces(page)\Host, 0, #True)
   EndIf
 EndProcedure
@@ -396,23 +387,60 @@ Procedure.i WindowsAppsUseDarkTheme()
 EndProcedure
 
 Procedure.i ThemeUsesDarkMode()
-  Select ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
-    Case #ThemeModeDark
-      ProcedureReturn #True
-    Case #ThemeModeLight
-      ProcedureReturn #False
-  EndSelect
-  ProcedureReturn WindowsAppsUseDarkTheme()
+  If gSettings\ThemeMode = #ThemeModeWindows : ProcedureReturn WindowsAppsUseDarkTheme() : EndIf
+  ProcedureReturn Bool(gSettings\ThemeMode = #ThemeModeDark)
 EndProcedure
 
 Procedure.s ThemeModeName(mode.i)
-  Select ClampInt(mode, #ThemeModeWindows, #ThemeModeDark)
-    Case #ThemeModeLight
-      ProcedureReturn "Light"
-    Case #ThemeModeDark
-      ProcedureReturn "Dark"
+  ProcedureReturn StringField(#ThemeNames$, ClampInt(mode, #ThemeModeWindows, #ThemeModeLast)+1, "|")
+EndProcedure
+
+Procedure.i ThemeBlend(base.i, tint.i, percent.i)
+  Protected rest.i = 100-percent
+  ProcedureReturn RGB((Red(base)*rest + Red(tint)*percent)/100,
+                      (Green(base)*rest + Green(tint)*percent)/100,
+                      (Blue(base)*rest + Blue(tint)*percent)/100)
+EndProcedure
+
+; Coinflip's seven color families use dark ink on paper. Tint the surrounds
+; and dividers more strongly than the reading surfaces. Native Windows modes
+; keep their own contrast and ignore the strength preference.
+Procedure ApplyColorPalette()
+  Protected tint.i, ink.i, accent.i, paper.i = RGB(255,255,255)
+  Protected strength.i = 1 + Bool(gSettings\StrongColors)
+  Select gSettings\ThemeMode
+    Case #ThemeModeTeal
+      tint = RGB(0,176,171) : ink = RGB(24,44,66) : accent = RGB(0,96,99)
+    Case #ThemeModeSky
+      tint = RGB(24,130,240) : ink = RGB(27,54,87) : accent = RGB(0,74,151)
+    Case #ThemeModeSage
+      tint = RGB(41,171,94) : ink = RGB(34,62,51) : accent = RGB(16,87,48)
+    Case #ThemeModeLavender
+      tint = RGB(141,73,235) : ink = RGB(54,41,79) : accent = RGB(90,37,152)
+    Case #ThemeModeRose
+      tint = RGB(236,59,120) : ink = RGB(80,43,60) : accent = RGB(148,19,73)
+    Case #ThemeModePeach
+      tint = RGB(255,117,56) : ink = RGB(79,52,41) : accent = RGB(151,46,13)
+    Case #ThemeModeAmber
+      tint = RGB(255,177,0) : ink = RGB(69,48,13) : accent = RGB(125,69,0)
+    Default
+      ProcedureReturn
   EndSelect
-  ProcedureReturn "Windows"
+  gThemeTextColor = ink
+  gThemeSubtleTextColor = ThemeBlend(ink, paper, 18)
+  gThemeAccentColor = accent
+  gThemeBackColor = ThemeBlend(RGB(244,247,251), tint, 6*strength)
+  gThemePageColor = ThemeBlend(paper, tint, 12*strength)
+  gThemePageEdge = ThemeBlend(paper, accent, 36+10*strength)
+  gThemeSectionEdge = ThemeBlend(paper, accent, 26+10*strength)
+  gThemeRuleColor = ThemeBlend(paper, accent, 16+10*strength)
+  gThemeShadowColor = ThemeBlend(gThemePageColor, ink, 6+4*strength)
+  gThemeBorderColor = gThemePageEdge
+  gThemeControlEdge = ThemeBlend(paper, accent, 52+8*strength)
+  gThemeRowEven = ThemeBlend(paper, tint, 3*strength)
+  gThemeRowOdd = ThemeBlend(paper, tint, 7+7*strength)
+  gThemeListHeader = ThemeBlend(paper, tint, 14+9*strength)
+  gThemeTabRestColor = gThemeBackColor
 EndProcedure
 
 Procedure ApplyWindowTitleTheme(hwnd.i, dark.i)
@@ -434,6 +462,10 @@ Procedure ApplyWindowTitleTheme(hwnd.i, dark.i)
     captionColor = gThemeBackColor
     textColor = gThemeTextColor
     borderColor = gThemeBorderColor
+    If gSettings\ThemeMode >= #ThemeModeTeal
+      captionColor = gThemeTextColor
+      textColor = RGB(255,255,255)
+    EndIf
     ; Windows 11 honors these as rounded-corner/title/backdrop hints. Older
     ; builds ignore them, leaving the normal native frame in place.
     CallFunction(library, "DwmSetWindowAttribute", hwnd, 33, @corner, SizeOf(corner))
@@ -758,26 +790,6 @@ Procedure ShowProcessHandlingWindow()
   StartProcessHandlingScan()
 EndProcedure
 
-Procedure SetMainWindowRedrawEnabled(enabled.i)
-  Protected redraw.i = Bool(enabled)
-  If IsWindow(#WindowMain) = #False
-    ProcedureReturn
-  EndIf
-  ForEach gUiLayout()
-    If IsWindow_(gUiLayout()\Hwnd)
-      SendMessage_(gUiLayout()\Hwnd, #WM_SETREDRAW, redraw, 0)
-    EndIf
-  Next
-  ForEach gThemePageContainers()
-    If IsGadget(gThemePageContainers())
-      SendMessage_(GadgetID(gThemePageContainers()), #WM_SETREDRAW, redraw, 0)
-    EndIf
-  Next
-  If IsGadget(#GadgetPanel)
-    SendMessage_(GadgetID(#GadgetPanel), #WM_SETREDRAW, redraw, 0)
-  EndIf
-  SendMessage_(WindowID(#WindowMain), #WM_SETREDRAW, redraw, 0)
-EndProcedure
 
 Procedure SubclassThemePage(hwnd.i)
   Protected key$ = Str(hwnd)
@@ -799,6 +811,52 @@ Structure LogDisplayRequest
   item.LVITEM
 EndStructure
 
+; Both native report views send NM_CUSTOMDRAW to their scroll-area host.
+; Color only visible rows. The log keeps the same stripe when a different
+; range is shown, without storing colors in the virtual list or its CSV.
+Procedure.i PaintReportRow(*draw.NMLVCUSTOMDRAW, firstRow.i)
+  Protected row.i, dc.i, rc.RECT, brush.i, previous.i
+  Select *draw\nmcd\dwDrawStage
+    Case #CDDS_PREPAINT
+      ProcedureReturn #CDRF_NOTIFYITEMDRAW
+    Case #CDDS_ITEMPREPAINT
+      row = *draw\nmcd\dwItemSpec
+      *draw\clrText = gThemeTextColor
+      If (firstRow+row) & 1
+        *draw\clrTextBk = gThemeRowOdd
+      Else
+        *draw\clrTextBk = gThemeRowEven
+      EndIf
+      ; During WM_PRINTCLIENT the draw flags can mark every item as
+      ; selected. Query the real selection, including multiple log rows.
+      *draw\nmcd\uItemState & ~#CDIS_SELECTED
+      If Not IsWindowEnabled_(*draw\nmcd\hdr\hwndFrom)
+        *draw\clrText = gThemeDisabledTextColor
+      ElseIf SendMessage_(*draw\nmcd\hdr\hwndFrom, #LVM_GETITEMSTATE, row, #LVIS_SELECTED)
+        *draw\clrText = gThemeRowSelectedText
+        *draw\clrTextBk = gThemeRowSelected
+      EndIf
+      ; Carry the stripe into the margin after the last visible column.
+      dc = *draw\nmcd\hdc
+      GetClientRect_(*draw\nmcd\hdr\hwndFrom, @rc)
+      rc\top = *draw\nmcd\rc\top : rc\bottom = *draw\nmcd\rc\bottom
+      brush = GetStockObject_(#DC_BRUSH)
+      previous = SetDCBrushColor_(dc, *draw\clrTextBk)
+      FillRect_(dc, @rc, brush)
+      SetDCBrushColor_(dc, previous)
+      ProcedureReturn #CDRF_NEWFONT
+  EndSelect
+  ProcedureReturn #CDRF_DODEFAULT
+EndProcedure
+
+Procedure ApplyReportTheme(id.i)
+  Protected hwnd.i = GadgetID(id)
+  SendMessage_(hwnd, #LVM_SETBKCOLOR, 0, gThemeRowEven)
+  SendMessage_(hwnd, #LVM_SETTEXTBKCOLOR, 0, gThemeRowEven)
+  SendMessage_(hwnd, #LVM_SETTEXTCOLOR, 0, gThemeTextColor)
+  InvalidateRect_(hwnd, 0, #True)
+EndProcedure
+
 Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
   Protected rc.RECT
   Protected paint.PAINTSTRUCT, dc.i
@@ -817,6 +875,13 @@ Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
 
     Case #WM_NOTIFY
       *request = lParam
+      If *request And *request\header\code = #NM_CUSTOMDRAW
+        If IsGadget(#GadgetBatteryLogPreview) And *request\header\hwndFrom = GadgetID(#GadgetBatteryLogPreview)
+          ProcedureReturn PaintReportRow(lParam, gLogPageStart)
+        ElseIf IsGadget(#GadgetPlanList) And *request\header\hwndFrom = GadgetID(#GadgetPlanList)
+          ProcedureReturn PaintReportRow(lParam, 0)
+        EndIf
+      EndIf
       If *request And *request\header\code = #LVN_GETDISPINFO And IsGadget(#GadgetBatteryLogPreview) And *request\header\hwndFrom = GadgetID(#GadgetBatteryLogPreview)
         If (*request\item\mask & #LVIF_TEXT) And *request\item\pszText And *request\item\cchTextMax > 0
           If *request\item\iItem >= 0 And *request\item\iItem < gLogPageCount And *request\item\iSubItem >= 0 And *request\item\iSubItem < #BatteryLogVisibleColumns
@@ -859,6 +924,8 @@ Procedure.i ThemePageCallback(hwnd.i, message.i, wParam.i, lParam.i)
       If gThemeSectionBrush And GetProp_(hwnd, "PowerPilotTabPage")
         If lParam And IsWindowEnabled_(lParam) = #False
           SetTextColor_(wParam, gThemeDisabledTextColor)
+        ElseIf gSettings\ThemeMode >= #ThemeModeTeal And GetProp_(lParam, "PowerPilotHeading")
+          SetTextColor_(wParam, gThemeAccentColor)
         Else
           SetTextColor_(wParam, gThemeTextColor)
         EndIf
@@ -903,13 +970,19 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
 
   gThemeDarkActive = dark
   gThemeInitialized = #True
+  gAppliedTheme = gSettings\ThemeMode
+  gAppliedStrongColors = gSettings\StrongColors
   If dark
     gThemeBackColor = RGB(32, 32, 32)
     gThemePageColor = RGB(32, 36, 43)
-    gThemePageEdge = RGB(78, 87, 100)
+    gThemePageEdge = RGB(109, 125, 145)
     gThemeSectionColor = RGB(44, 48, 56)
-    gThemeSectionEdge = RGB(81, 90, 103)
-    gThemeRuleColor = RGB(71, 80, 93)
+    gThemeSectionEdge = RGB(105, 122, 144)
+    gThemeRuleColor = RGB(91, 110, 132)
+    gThemeControlEdge = RGB(139, 158, 180)
+    gThemeRowEven = RGB(38, 43, 51)
+    gThemeRowOdd = RGB(54, 64, 77)
+    gThemeListHeader = RGB(65, 80, 99)
     gThemeShadowColor = RGB(23, 26, 32)
     gThemeFieldBackColor = RGB(43, 43, 43)
     gThemeTextColor = RGB(245, 245, 245)
@@ -923,10 +996,14 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   Else
     gThemeBackColor = RGB(243, 243, 243)
     gThemePageColor = RGB(235, 240, 246)
-    gThemePageEdge = RGB(186, 199, 214)
+    gThemePageEdge = RGB(124, 146, 173)
     gThemeSectionColor = RGB(255, 255, 255)
-    gThemeSectionEdge = RGB(199, 210, 222)
-    gThemeRuleColor = RGB(218, 226, 235)
+    gThemeSectionEdge = RGB(150, 170, 194)
+    gThemeRuleColor = RGB(177, 194, 213)
+    gThemeControlEdge = RGB(102, 125, 151)
+    gThemeRowEven = RGB(251, 253, 255)
+    gThemeRowOdd = RGB(228, 238, 249)
+    gThemeListHeader = RGB(213, 228, 246)
     gThemeShadowColor = RGB(214, 222, 233)
     gThemeFieldBackColor = RGB(255, 255, 255)
     gThemeTextColor = RGB(32, 32, 32)
@@ -935,6 +1012,13 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
     gThemeBorderColor = RGB(210, 210, 210)
     gThemeAccentColor = RGB(0, 95, 184)
     gThemeTabRestColor = RGB(245, 245, 245)
+    ApplyColorPalette()
+  EndIf
+  gThemeRowSelected = gThemeAccentColor
+  If dark
+    gThemeRowSelectedText = RGB(15, 32, 46)
+  Else
+    gThemeRowSelectedText = RGB(255, 255, 255)
   EndIf
 
   gThemeSectionBrush = CreateSolidBrush_(gThemeSectionColor)
@@ -952,7 +1036,7 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   Next
   ; A ScrollArea owns a separate inner HWND. It receives WM_NOTIFY for
   ; the virtual log as well as background and label color requests.
-  For page = 1 To 9
+  For page = 1 To #MainTabCount
     SetProp_(gTabSurfaces(page)\Host, "PowerPilotTabPage", page)
     SubclassThemePage(gTabSurfaces(page)\Host)
   Next
@@ -966,7 +1050,9 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
       gadget = gUiLayout()\Gadget
       If themeLibrary
         If dark
-          If gadget = #GadgetPanel Or (IsGadget(gadget) And GadgetType(gadget) = #PB_GadgetType_Frame)
+          ; Our fixed plan table supplies its own highlight. Explorer's
+          ; dark list overlay would tint that selection a second time.
+          If gadget = #GadgetPanel Or gadget = #GadgetPlanList Or (IsGadget(gadget) And GadgetType(gadget) = #PB_GadgetType_Frame)
             CallFunction(themeLibrary, "SetWindowTheme", gUiLayout()\Hwnd, @emptyTheme$, @emptyTheme$)
           Else
             CallFunction(themeLibrary, "SetWindowTheme", gUiLayout()\Hwnd, @darkTheme$, 0)
@@ -1006,7 +1092,11 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   Next
   ApplyThemeFieldGadget(#GadgetZoom, dark)
   ApplyThemeFieldGadget(#GadgetThemeMode, dark)
-  ApplyThemeFieldGadget(#GadgetPlanList, dark)
+  ; Both the Alt+T menu and Settings use the same preference. Keep it
+  ; when switching to Windows colors, where tint strength has no effect.
+  DisableGadget(#GadgetStrongColors, Bool(gSettings\ThemeMode < #ThemeModeTeal))
+  SetGadgetState(#GadgetStrongColors, Bool(gSettings\ThemeMode >= #ThemeModeTeal And gSettings\StrongColors))
+  ApplyReportTheme(#GadgetPlanList)
   ApplyThemeFieldGadget(#GadgetPlanSummary, dark)
   ApplyThemeFieldGadget(#GadgetPlanAcEpp, dark)
   ApplyThemeFieldGadget(#GadgetPlanDcEpp, dark)
@@ -1035,7 +1125,7 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
   ApplyThemeFieldGadget(#GadgetBatteryLimiterMaxPercent, dark)
   ApplyThemeFieldGadget(#GadgetBatterySmoothingMinutes, dark)
   ApplyThemeFieldGadget(#GadgetBatteryStartupDrain, dark)
-  ApplyThemeFieldGadget(#GadgetBatteryLogPreview, dark)
+  ApplyReportTheme(#GadgetBatteryLogPreview)
   ApplyThemeFieldGadget(#GadgetBatteryCompareIdleMinutes, dark)
   ApplyThemeFieldGadget(#GadgetBatteryCompareMeasureMinutes, dark)
   ApplyThemeFieldGadget(#GadgetBatteryLoadMinutes, dark)
@@ -1056,11 +1146,6 @@ Procedure ApplyAppTheme(redraw.i = #True, drawCustomSurfaces.i = #True)
     ForEach gThemePageContainers()
       If IsGadget(gThemePageContainers())
         RedrawWindow_(GadgetID(gThemePageContainers()), 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN)
-      EndIf
-    Next
-    ForEach gUiLayout()
-      If IsGadget(#GadgetPanel) And gUiLayout()\Parent = GadgetID(#GadgetPanel) And gUiLayout()\Gadget = 0
-        RedrawWindow_(gUiLayout()\Hwnd, 0, 0, #RDW_INVALIDATE | #RDW_ERASE | #RDW_ALLCHILDREN)
       EndIf
     Next
     If drawCustomSurfaces

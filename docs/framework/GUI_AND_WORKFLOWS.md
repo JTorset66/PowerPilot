@@ -13,6 +13,7 @@ PowerPilot uses one resizable tabbed PureBasic window. `CreateMainWindow()` buil
 7. Power Use
 8. Battery Test
 9. About
+10. Settings
 
 Native tabs wrap onto extra rows as needed. When the window is restored or
 resized, each group uses the available width after accounting for zoom,
@@ -25,8 +26,9 @@ open before selection. Open lists use native Windows input handling.
 The native tab control handles wrapping, focus, and clicks. `PaintPanelTabs`
 uses its item rectangles to paint the captions and active tab. Each scroll
 area fits the actual client area of its pane after Windows display scaling.
-`LayoutTabViewport` measures the page, allows for scrollbars, and centers the
-group wherever there is room. The graph and log can use more horizontal space.
+`LayoutTabViewport` measures the page, allows for scrollbars, and fills the
+available width. Only the main window follows the monitor work area.
+Scroll areas keep their own origin and full page size at high zoom.
 Label and field positions remain relative to the group.
 
 `PositionTabFrames` records the page and section bounds in device pixels.
@@ -35,21 +37,25 @@ on the scroll area's inner window. Keep the section titles and fields as
 native controls so they retain focus, tooltips, and wheel behavior.
 
 Secondary windows use Windows display scaling and stay within the current
-monitor work area. The saved tab zoom applies to the nine main pages.
+monitor work area. The saved tab zoom applies to all ten main pages.
 
 ## Overview
 
-Overview shows power, battery, hardware and display status alongside startup options, theme and zoom. Zoom ranges from 80% to 200% relative to Windows display scaling. Screen saver mode sets the idle and lock display timers to Never for the three managed plans. Screen saver settings opens the Windows chooser. Sleep and lid actions still apply.
+Overview shows power, battery, hardware, activity and display status.
 
-Fast behavior checkboxes read the final state after a short delay. The bottom controls include `Hide to tray` and `Exit`.
+## Settings
+
+Settings groups startup, appearance, window placement and screen saver preferences. Fit adapts to the window. Fixed zoom ranges from 80% to 200% relative to Windows display scaling. Screen saver mode sets the idle and lock display timers to Never for the three managed plans. Screen saver settings opens the Windows chooser. Sleep and lid actions still apply.
+
+Fast behavior checkboxes read the final state after a short delay. `Hide to tray` and `Exit` sit beside the tabs. The title bar icon opens the window menu.
 
 ## Plans
 
-The user can enable `Use PowerPilot plans` to let Windows power mode activate the three managed plans, or disable it to leave standard Windows plans active while PowerPilot observes and logs. A small rotating circle replaces the checkbox while plan activation is running. Normal toggles activate existing plans without rewriting all managed plans; full refresh is reserved for install, hidden startup, and settings-save paths. Plan switches preserve the current display brightness for the active AC/DC source before activating the target scheme, so an old plan brightness value does not force the screen to 100%. When a PowerPilot plan is actually active, the plan list selects that active plan and the editor follows it. When disabled, the managed-plan list, plan tuning controls, and managed-plan Battery Saver/Low Battery Guard controls are ghosted because they do not apply to the active standard Windows plan. The user selects one of the three managed plans and edits AC/DC processor behavior while plan use is enabled. `Save plan` writes the plan to Windows, and `Defaults` restores the selected plan's default values. The plan list uses static Plan, Installed, and Purpose labels instead of the native list header so header text does not change color on hover. The plan list keeps Plan and Installed narrow and gives Purpose the remaining width so the descriptions are readable at normal window scale.
+The user can enable `Use PowerPilot plans` to let Windows power mode activate the three managed plans, or disable it to leave standard Windows plans active while PowerPilot observes and logs. A small rotating circle replaces the checkbox while plan activation is running. Normal toggles activate existing plans without rewriting all managed plans; full refresh is reserved for install, hidden startup, and settings-save paths. Plan switches preserve the current display brightness for the active AC/DC source before activating the target scheme, so an old plan brightness value does not force the screen to 100%. When a PowerPilot plan is actually active, the plan list selects that active plan and the editor follows it. When disabled, the managed-plan list, plan tuning controls, and managed-plan Battery Saver/Low Battery Guard controls are ghosted because they do not apply to the active standard Windows plan. The user selects one of the three managed plans and edits AC/DC processor behavior while plan use is enabled. `Save plan` writes the plan to Windows, and `Defaults` restores the selected plan's default values. Plan columns stay fixed. Clicking a selected plan clears the selection and disables editing until another selection, leaving the active plan unchanged.
 
 ## Battery Saver
 
-Centralizes Windows Energy Saver, low/reserve/critical battery thresholds, low/critical battery actions, background throttling, deep idle saver, and normal-plan restore-on-exit. `Throttle background` and `Deep idle saver` use the same fast final-state debounce as the Overview behavior checkboxes. When `Throttle background` is enabled, PowerPilot can also auto-request Efficiency mode for non-foreground background processes above about 1% CPU, but only while `PowerPilot Battery` is active and Energy Saver is on. Energy Saver and low-battery guard values can follow the saved normal Windows plan where that has a clear Windows counterpart. Reserve is a Windows warning level only; actions happen at Low and Critical. These settings are written to PowerPilot-owned plans while plan use is enabled; inactive dependent controls and labels are ghosted together. On app exit PowerPilot can switch back to the last normal Windows plan it saw.
+Centralizes Windows Energy Saver, low/reserve/critical battery thresholds, low/critical battery actions, background throttling, deep idle saver, and normal-plan restore-on-exit. `Throttle background` and `Deep idle saver` use the same fast final-state debounce as the Settings checkboxes. When `Throttle background` is enabled, PowerPilot can also auto-request Efficiency mode for non-foreground background processes above about 1% CPU, but only while `PowerPilot Battery` is active and Energy Saver is on. Energy Saver and low-battery guard values can follow the saved normal Windows plan where that has a clear Windows counterpart. Reserve is a Windows warning level only; actions happen at Low and Critical. These settings are written to PowerPilot-owned plans while plan use is enabled; inactive dependent controls and labels are ghosted together. On app exit PowerPilot can switch back to the last normal Windows plan it saw.
 
 ## Battery Graph
 
@@ -59,7 +65,7 @@ Graph markers use compact letters: `Z` sleep/suspend, `H` hibernate, `W` wake, `
 
 ## PowerPilot Log
 
-Shows retained CSV rows with configurable visible columns. The log keeps separate row types because each one feeds different behavior: `battery` rows feed graph/math, `event` rows feed power markers and session breaks, `app` rows mark app lifecycle without becoming PC power events, `screen` rows track display state, `energy` rows track Energy Saver changes, and `test` rows record Battery Test/comparison steps. The visible `Markers` checkbox hides or shows non-sample marker rows. Copy buttons export visible rows or full CSV data. Column widths are saved.
+Shows retained CSV rows with configurable visible columns. The log keeps separate row types because each one feeds different behavior: `battery` rows feed graph/math, `event` rows feed power markers and session breaks, `app` rows mark app lifecycle without becoming PC power events, `screen` rows track display state, `energy` rows track Energy Saver changes, and `test` rows record Battery Test/comparison steps. The visible `Markers` checkbox hides or shows non-sample marker rows. Copy buttons export visible rows or full CSV data. Column widths are saved. Clicking a selected row clears only that row. Log and Plans alternate row colors and highlight selections with the theme accent.
 
 ## Battery Stats
 

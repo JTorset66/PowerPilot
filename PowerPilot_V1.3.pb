@@ -25,7 +25,7 @@ EnableExplicit
 ; - GUI construction, event dispatch, tray behavior, and command-line entry.
 
 #AppName$            = "PowerPilot"
-#AppVersion$         = "1.3.2612.32505"
+#AppVersion$         = "1.3.2612.38670"
 #AppFullName$        = #AppName$ + " v" + #AppVersion$
 #AppRunKey$          = "PowerPilot"
 #SettingsFolderName$ = "PowerPilot"
@@ -151,16 +151,22 @@ EnableExplicit
 #WindowProcessHandling = 4
 #MainWindowBaseWidth = 1000
 #MainWindowBaseHeight = 796
-#MainWindowMinWidth = 512
+; Smallest Fit layout with a scrollbar, room for shell font variation
+; and a usable stretch of the active page below the wrapped tabs.
+#MainWindowMinWidth = 448
 #MainWindowMinHeight = 360
+#CompactCommandsWidth = 512
 #UiFontMinSize = 8
 #UiFontBaseSize = 10
 #UiFontMaxSize = 20
 #TabZoomOptions$ = "80|90|100|110|125|150|175|200"
+#TabZoomFit = -1  ; Zero is reserved for settings predating the Zoom control.
 #TooltipWrapColumn = 72
 #ImageTray = 1
 #TrayIconMain = 1
 #PopupTray = 1
+#PopupView = 2
+#PopupTheme = 3
 #TimerRefresh = 1
 #TimerBatterySettingsApply = 2
 #TimerDeferredShowRefresh = 3
@@ -252,6 +258,8 @@ EnableExplicit
 #TabBatteryGraph = 4
 #TabBatteryStats = 5
 #TabBatteryTest = 7
+#TabSettings = 9
+#MainTabCount = #TabSettings + 1
 
 #BatteryPhaseUnknown = 0
 #BatteryPhaseOnBatteryNormal = 1
@@ -274,6 +282,15 @@ EnableExplicit
 #ThemeModeWindows = 0
 #ThemeModeLight = 1
 #ThemeModeDark = 2
+#ThemeModeTeal = 3
+#ThemeModeSky = 4
+#ThemeModeSage = 5
+#ThemeModeLavender = 6
+#ThemeModeRose = 7
+#ThemeModePeach = 8
+#ThemeModeAmber = 9
+#ThemeModeLast = #ThemeModeAmber
+#ThemeNames$ = "Windows|Light|Dark|Teal|Sky blue|Sage|Lavender|Rose|Peach|Amber"
 
 ; Window and power-broadcast messages used to distinguish real PC power events
 ; from installer/restart-manager app closes. CLOSEAPP is intentionally ignored
@@ -293,6 +310,7 @@ EnableExplicit
 #WM_APP = $8000
 #WM_POWERPILOT_UPDATE_CLOSE = #WM_APP + $66
 #WM_POWERPILOT_SHOW = #WM_APP + $67
+#WM_POWERPILOT_FIT_WINDOW = #WM_APP + $68
 #ENDSESSION_CLOSEAPP = $00000001
 #PBT_APMSUSPEND = $0004
 #PBT_APMRESUMECRITICAL = $0006
@@ -373,6 +391,7 @@ Structure PowerPilotMonitorInfo
   rcMonitor.RECT
   rcWork.RECT
   dwFlags.l
+  device.u[32]  ; MONITORINFOEXW, including the display name.
 EndStructure
 
 Prototype.i PowerGetActiveSchemeProto(userRoot.i, *activeScheme)
@@ -388,12 +407,24 @@ Prototype.i SetupDiEnumDeviceInterfacesProto(deviceInfoSet.i, deviceInfoData.i, 
 Prototype.i SetupDiGetDeviceInterfaceDetailProto(deviceInfoSet.i, *deviceInterfaceData, *deviceInterfaceDetailData, deviceInterfaceDetailDataSize.l, *requiredSize, deviceInfoData.i)
 Prototype.i SetupDiDestroyDeviceInfoListProto(deviceInfoSet.i)
 
-; Tray menu ids.
+; Tray commands, shortcut menus and native window placement commands.
 Enumeration 100
   #MenuOpen
   #MenuExit
   #MenuMainEnter
+  #MenuView
+  #MenuTheme
+  #MenuWindow
+  #MenuFit
+  #MenuMild
+  #MenuStrong
+  #MenuCenter
+  #MenuDefaultSize
+  #MenuLeftHalf
+  #MenuRightHalf
 EndEnumeration
+#MenuScaleFirst = 120
+#MenuThemeFirst = 140
 
 ; Gadget ids are centralized because PureBasic uses integer ids for event
 ; dispatch. Keep this list aligned with CreateMainWindow and HandleAction.
@@ -410,9 +441,6 @@ Enumeration 200
   #GadgetOverviewRuntime
   #GadgetOverviewPowerPilot
   #GadgetPlanList
-  #GadgetPlanListHeaderPlan
-  #GadgetPlanListHeaderInstalled
-  #GadgetPlanListHeaderPurpose
   #GadgetPlanSummary
   #GadgetPlanAcEpp
   #GadgetPlanDcEpp
@@ -586,6 +614,11 @@ Enumeration 200
   #GadgetProcessHandlingSpinner
   #GadgetProcessHandlingRefresh
   #GadgetProcessHandlingClose
+  #GadgetStrongColors
+  #GadgetZoomSummary
+  #GadgetSaveWindow
+  #GadgetResetWindow
+  #GadgetWindowSummary
 EndEnumeration
 
 ; CPUID returns four 32-bit registers; q is used here to make bit operations
@@ -627,8 +660,17 @@ Structure AppSettings
   ThrottleMaintenance.i
   DeepIdleSaver.i
   TabZoom.i
+  ; Only the explicit Save size and position button updates these defaults.
+  WindowDevice.s
+  WindowLeft.i
+  WindowTop.i
+  WindowWidth.i
+  WindowHeight.i
+  WindowScale.i
+  WindowMaximized.i
   ShowToolTips.i
   ThemeMode.i
+  StrongColors.i
 
   ; Battery Saver tab. These values are written to PowerPilot-owned Windows
   ; plans while the tray app is running, then normal-plan restore can switch the
@@ -959,17 +1001,24 @@ Structure ThemeFrameLayout
   Bounds.RECT
 EndStructure
 
+Structure ControlOutline
+  Bounds.RECT
+  Hwnd.i
+EndStructure
+
 Structure TabPageSurface
-  Pane.i
   Host.i
   Bounds.RECT
   Inset.i
+  ; Page-local device rectangles, refreshed only when this tab reflows.
+  List Controls.ControlOutline()
 EndStructure
 
 ; Fixed plans and application state.
 Global Dim gPlans.PlanDefinition(2)
 Global gSettings.AppSettings
 Global gSelectedPlan.i
+Global gPlanRowCleared.i ; The editor keeps its draft, but cannot apply it while no row is selected.
 Global gTrayReady.i
 Global gStartedInTrayMode.i
 Global gLastAction$
@@ -1020,14 +1069,20 @@ Global gLayoutZoom.i
 Global gFontShell.i
 Global gLayoutWidth.i, gLayoutHeight.i, gLayoutDpiX.i, gLayoutDpiY.i
 Global Dim gPageLaidOut.i(0)
+Global gVisibleTabPage.i, gTabContentY.i
 Global gSizingMainWindow.i
+Global gWindowFitPending.i, gMaximizeOnReveal.i
+Global gMinimumClientWidth.i = #MainWindowMinWidth, gMinimumClientHeight.i = #MainWindowMinHeight
 Global gThemeInitialized.i
+Global gAppliedTheme.i, gAppliedStrongColors.i
 Global gThemeDarkActive.i
 Global gThemeBackBrush.i
 Global gThemeFieldBackBrush.i
 Global gThemeSectionBrush.i, gThemeSectionColor.i, gThemePageColor.i
 Global gThemePageEdge.i, gThemeSectionEdge.i, gThemeRuleColor.i, gThemeShadowColor.i
-Global Dim gTabSurfaces.TabPageSurface(9)
+Global gThemeControlEdge.i, gThemeRowEven.i, gThemeRowOdd.i
+Global gThemeRowSelected.i, gThemeRowSelectedText.i, gThemeListHeader.i
+Global Dim gTabSurfaces.TabPageSurface(#MainTabCount)
 Global gThemeBackColor.i = RGB(240, 240, 240)
 Global gThemeFieldBackColor.i = RGB(255, 255, 255)
 Global gThemeTextColor.i = RGB(0, 0, 0)
@@ -1234,7 +1289,7 @@ Global Dim gBatteryEvents.BatteryEventPoint(#BatteryGraphMaxPoints - 1)
 Global gBatteryEventCount.i
 Global Dim gPowerPilotUsePoints.PowerPilotUsePoint(#PowerPilotUseMaxPoints - 1)
 Global gPowerPilotUsePointCount.i
-Global gIntroOverview.i
+Global gScreenSaverHint.i
 Global gIntroPlans.i
 Global gFrameProcessor.i
 Global gFrameState.i
@@ -1364,7 +1419,6 @@ Declare RefreshBatteryAnalysisSummary()
 Declare DrawBatteryGraph()
 Declare RefreshBatteryStatsSummary()
 Declare PruneBatteryLog(force.i = #False)
-Declare HidePlanListNativeHeader()
 Declare ApplyToolTips()
 Declare SetGadgetTextIfChanged(gadget.i, text$)
 Declare RefreshActiveTimer()
@@ -1938,7 +1992,8 @@ Procedure LoadSettings()
   gSettings\KeepSettingsOnReinstall = #False
   gSettings\ThrottleMaintenance = #True
   gSettings\DeepIdleSaver = #True
-  gSettings\TabZoom = 100
+  gSettings\TabZoom = #TabZoomFit
+  gSettings\WindowWidth = 0 ; An older profile opens centered.
   gSettings\EnergySaverMode = #EnergySaverFollowWindows
   gSettings\EnergySaverThreshold = #EnergySaverWindowsThreshold
   gSettings\EnergySaverBrightnessEnabled = #True
@@ -1952,6 +2007,7 @@ Procedure LoadSettings()
   gSettings\RestoreNormalPlanOnExit = #True
   gSettings\ShowToolTips = #True
   gSettings\ThemeMode = #ThemeModeWindows
+  gSettings\StrongColors = #False
   gSettings\BatteryLogEnabled = #True
   gSettings\BatteryLogIntervalMinutes = #BatteryDefaultLogMinutes
   gSettings\BatteryRefreshSeconds = #BatteryDefaultRefreshSeconds
@@ -2001,6 +2057,14 @@ Procedure LoadSettings()
     gSettings\ThrottleMaintenance = ReadPreferenceInteger("ThrottleMaintenance", gSettings\ThrottleMaintenance)
     gSettings\DeepIdleSaver = ReadPreferenceInteger("DeepIdleSaver", gSettings\DeepIdleSaver)
     gSettings\TabZoom = ReadPreferenceInteger("TabZoom", 0)
+    gSettings\WindowDevice = Left(ReadPreferenceString("WindowDevice", ""), 32)
+    gSettings\WindowLeft = ClampInt(ReadPreferenceInteger("WindowLeft", 0), 0, 131072)
+    gSettings\WindowTop = ClampInt(ReadPreferenceInteger("WindowTop", 0), 0, 131072)
+    gSettings\WindowWidth = ClampInt(ReadPreferenceInteger("WindowWidth", 0), 0, 131072)
+    gSettings\WindowHeight = ClampInt(ReadPreferenceInteger("WindowHeight", 0), 0, 131072)
+    gSettings\WindowScale = ClampInt(ReadPreferenceInteger("WindowScale", 100), 50, 1000)
+    gSettings\WindowMaximized = Bool(ReadPreferenceInteger("WindowMaximized", 0))
+    If gSettings\WindowHeight = 0 : gSettings\WindowWidth = 0 : EndIf
     gSettings\EnergySaverMode = ReadPreferenceInteger("EnergySaverMode", gSettings\EnergySaverMode)
     gSettings\EnergySaverThreshold = ReadPreferenceInteger("EnergySaverThreshold", gSettings\EnergySaverThreshold)
     gSettings\EnergySaverBrightnessEnabled = ReadPreferenceInteger("EnergySaverBrightnessEnabled", gSettings\EnergySaverBrightnessEnabled)
@@ -2014,6 +2078,7 @@ Procedure LoadSettings()
     gSettings\RestoreNormalPlanOnExit = ReadPreferenceInteger("RestoreNormalPlanOnExit", gSettings\RestoreNormalPlanOnExit)
     gSettings\ShowToolTips = ReadPreferenceInteger("ShowToolTips", gSettings\ShowToolTips)
     gSettings\ThemeMode = ReadPreferenceInteger("ThemeMode", gSettings\ThemeMode)
+    gSettings\StrongColors = Bool(ReadPreferenceInteger("StrongColors", #False))
     gSettings\BatteryLogEnabled = ReadPreferenceInteger("BatteryLogEnabled", gSettings\BatteryLogEnabled)
     gSettings\BatteryLogIntervalMinutes = ReadPreferenceInteger("BatteryLogIntervalMinutes", gSettings\BatteryLogIntervalMinutes)
     gSettings\BatteryRefreshSeconds = ReadPreferenceInteger("BatteryRefreshSeconds", gSettings\BatteryRefreshSeconds)
@@ -2099,11 +2164,11 @@ Procedure LoadSettings()
         SetBatteryLogColumnWidthSetting(i, BatteryLogDefaultColumnWidth(i))
       EndIf
     Next
-  EndIf
-  If Not FindString("|" + #TabZoomOptions$ + "|", "|" + Str(gSettings\TabZoom) + "|")
+    gSettings\TabZoom = #TabZoomFit
+  ElseIf gSettings\TabZoom <> #TabZoomFit And Not FindString("|" + #TabZoomOptions$ + "|", "|" + Str(gSettings\TabZoom) + "|")
     gSettings\TabZoom = 100
   EndIf
-  gSettings\ThemeMode = ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
+  gSettings\ThemeMode = ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeLast)
   gSettings\BatteryMinPercent = ClampInt(gSettings\BatteryMinPercent, 0, 99)
   gSettings\BatteryMaxPercent = ClampInt(gSettings\BatteryMaxPercent, gSettings\BatteryMinPercent + 1, 100)
   gSettings\BatteryLimiterMaxPercent = ClampInt(gSettings\BatteryLimiterMaxPercent, gSettings\BatteryMinPercent + 1, 100)
@@ -2161,6 +2226,15 @@ Procedure SaveSettings()
     WritePreferenceInteger("ThrottleMaintenance", Bool(gSettings\ThrottleMaintenance))
     WritePreferenceInteger("DeepIdleSaver", Bool(gSettings\DeepIdleSaver))
     WritePreferenceInteger("TabZoom", gSettings\TabZoom)
+    If gSettings\WindowWidth > 0
+      WritePreferenceString("WindowDevice", gSettings\WindowDevice)
+      WritePreferenceInteger("WindowLeft", gSettings\WindowLeft)
+      WritePreferenceInteger("WindowTop", gSettings\WindowTop)
+      WritePreferenceInteger("WindowWidth", gSettings\WindowWidth)
+      WritePreferenceInteger("WindowHeight", gSettings\WindowHeight)
+      WritePreferenceInteger("WindowScale", gSettings\WindowScale)
+      WritePreferenceInteger("WindowMaximized", gSettings\WindowMaximized)
+    EndIf
     WritePreferenceInteger("EnergySaverMode", ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled))
     WritePreferenceInteger("EnergySaverThreshold", ClampInt(gSettings\EnergySaverThreshold, 0, 100))
     WritePreferenceInteger("EnergySaverBrightnessEnabled", Bool(gSettings\EnergySaverBrightnessEnabled))
@@ -2173,7 +2247,8 @@ Procedure SaveSettings()
     WritePreferenceInteger("BatteryCriticalAction", ClampBatteryAction(gSettings\BatteryCriticalAction))
     WritePreferenceInteger("RestoreNormalPlanOnExit", Bool(gSettings\RestoreNormalPlanOnExit))
     WritePreferenceInteger("ShowToolTips", Bool(gSettings\ShowToolTips))
-    WritePreferenceInteger("ThemeMode", ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark))
+    WritePreferenceInteger("ThemeMode", ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeLast))
+    WritePreferenceInteger("StrongColors", gSettings\StrongColors)
     WritePreferenceInteger("BatteryLogEnabled", Bool(gSettings\BatteryLogEnabled))
     WritePreferenceInteger("BatteryLogIntervalMinutes", ClampInt(gSettings\BatteryLogIntervalMinutes, 1, 1440))
     WritePreferenceInteger("BatteryRefreshSeconds", ClampInt(gSettings\BatteryRefreshSeconds, 5, 3600))
@@ -6821,7 +6896,9 @@ Procedure RefreshPlanList(force.i = #False)
     EndIf
     AddGadgetItem(#GadgetPlanList, -1, gPlans(i)\Name + Chr(10) + installed$ + Chr(10) + gPlans(i)\Description)
   Next
-  selectedPlan = CurrentPlanListSelectionIndex()
+  ; A refresh must not undo an explicit deselection or change the live plan.
+  selectedPlan = -1
+  If Not gPlanRowCleared : selectedPlan = CurrentPlanListSelectionIndex() : EndIf
   If selectedPlan >= 0 And selectedPlan <= 2
     gSelectedPlan = selectedPlan
     SetGadgetState(#GadgetPlanList, gSelectedPlan)
@@ -6831,6 +6908,7 @@ Procedure RefreshPlanList(force.i = #False)
   Else
     SetGadgetState(#GadgetPlanList, -1)
   EndIf
+  UpdateDependentSettingControls()
 EndProcedure
 
 Procedure RefreshBatterySaverSummary()
@@ -6885,6 +6963,7 @@ Procedure SavePlanEditor()
   Protected guid$
   Protected baseGuid$
   Protected baseName$
+  If gPlanRowCleared Or GetGadgetState(#GadgetPlanList) <> gSelectedPlan : ProcedureReturn : EndIf
   ReadPlanEditor()
   SaveSettings()
   guid$ = GetSchemeGuidByName(gPlans(gSelectedPlan)\Name)
@@ -6912,12 +6991,17 @@ EndProcedure
 
 Procedure SetDependentGadgetDisabled(gadget.i, disabled.i)
   If IsGadget(gadget)
-    DisableGadget(gadget, Bool(disabled))
+    If Bool(IsWindowEnabled_(GadgetID(gadget))) = Bool(disabled)
+      DisableGadget(gadget, Bool(disabled))
+      ; Refresh the border too when a dependent field becomes available.
+      InvalidateRect_(GetParent_(GadgetID(gadget)), 0, #True)
+    EndIf
   EndIf
 EndProcedure
 
 ; Restore one fixed plan to the current defaults and apply it if installed.
 Procedure ResetSelectedPlan()
+  If gPlanRowCleared Or GetGadgetState(#GadgetPlanList) <> gSelectedPlan : ProcedureReturn : EndIf
   Protected name$ = gPlans(gSelectedPlan)\Name
   Protected guid$
   LoadDefaultPlan(gSelectedPlan)
@@ -6989,32 +7073,31 @@ Procedure UpdateDependentSettingControls()
   EndIf
 
   SetDependentGadgetDisabled(gFrameManagedPlans, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanListHeaderPlan, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanListHeaderInstalled, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanListHeaderPurpose, planSettingsDisabled)
   SetDependentGadgetDisabled(#GadgetPlanList, planSettingsDisabled)
-  SetDependentGadgetDisabled(gFramePlanSettings, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanLabelNote, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanSummary, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanHeaderAc, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanHeaderDc, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanLabelEnergy, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanAcEpp, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanDcEpp, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanLabelBoost, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanAcBoost, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanDcBoost, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanLabelMaxCpu, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanAcState, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanDcState, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanLabelFreq, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanAcFreq, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanDcFreq, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanLabelCooling, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanAcCooling, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanDcCooling, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanSave, planSettingsDisabled)
-  SetDependentGadgetDisabled(#GadgetPlanReset, planSettingsDisabled)
+  ; Keep the list selectable even when there is no plan to edit.
+  Protected editorDisabled.i = Bool(planSettingsDisabled Or gPlanRowCleared Or GetGadgetState(#GadgetPlanList) < 0)
+  SetDependentGadgetDisabled(gFramePlanSettings, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelNote, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanSummary, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanHeaderAc, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanHeaderDc, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelEnergy, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcEpp, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcEpp, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelBoost, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcBoost, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcBoost, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelMaxCpu, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcState, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcState, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelFreq, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcFreq, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcFreq, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanLabelCooling, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanAcCooling, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanDcCooling, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanSave, editorDisabled)
+  SetDependentGadgetDisabled(#GadgetPlanReset, editorDisabled)
 
   SetDependentGadgetDisabled(gFrameEnergySaver, energySaverDisabled)
   SetDependentGadgetDisabled(#GadgetEnergySaverSectionLabel, energySaverDisabled)
@@ -7317,6 +7400,8 @@ Procedure ApplySettingsToGui()
   SetGadgetState(#GadgetKeepSettings, Bool(gSettings\KeepSettingsOnReinstall))
   RefreshBlankScreenControls()
   SelectTabZoom()
+  RefreshZoomCaption()
+  RefreshWindowSummary()
   SetGadgetState(#GadgetThrottleMaintenance, Bool(gSettings\ThrottleMaintenance))
   SetGadgetState(#GadgetDeepIdleSaver, Bool(gSettings\DeepIdleSaver))
   If IsGadget(#GadgetEnergySaverMode) : SetGadgetState(#GadgetEnergySaverMode, ClampInt(gSettings\EnergySaverMode, #EnergySaverFollowWindows, #EnergySaverPowerPilotControlled)) : EndIf
@@ -7356,10 +7441,10 @@ Procedure ApplySettingsToGui()
   If IsGadget(#GadgetLogShowBrightness) : SetGadgetState(#GadgetLogShowBrightness, Bool(gSettings\BatteryLogShowBrightness)) : EndIf
   If IsGadget(#GadgetLogShowEvents) : SetGadgetState(#GadgetLogShowEvents, Bool(gSettings\BatteryLogShowEvents)) : EndIf
   ApplyBatteryLogColumnWidths()
-  If IsGadget(#GadgetThemeMode) : SetGadgetState(#GadgetThemeMode, ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)) : EndIf
+  If IsGadget(#GadgetThemeMode) : SetGadgetState(#GadgetThemeMode, ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeLast)) : EndIf
   UpdateDependentSettingControls()
   RefreshBatterySaverSummary()
-  If Not gThemeInitialized Or gThemeDarkActive <> ThemeUsesDarkMode()
+  If Not gThemeInitialized Or gThemeDarkActive <> ThemeUsesDarkMode() Or gAppliedTheme <> gSettings\ThemeMode Or gAppliedStrongColors <> gSettings\StrongColors
     ApplyAppTheme(#False)
   EndIf
   ApplyToolTips()
@@ -7622,6 +7707,8 @@ Procedure.i CaptureBatteryLogColumnWidths(saveIfChanged.i = #False)
   EndIf
   For column = 0 To #BatteryLogVisibleColumns - 1
     width = GetGadgetItemAttribute(#GadgetBatteryLogPreview, #PB_Ignore, #PB_ListIcon_ColumnWidth, column)
+    ; Do not turn rounding at fractional Fit sizes into a manual column drag.
+    If width = UiScaleInt(BatteryLogColumnWidth(column)) : Continue : EndIf
     If width > 0 : width = Round(width / gUiScale, #PB_Round_Nearest) : EndIf
     If width > 0 And width <> BatteryLogColumnWidth(column)
       SetBatteryLogColumnWidthSetting(column, width)
@@ -7757,7 +7844,7 @@ Procedure CopyBatteryLogAll()
   EndIf
 EndProcedure
 
-; Simple settings backup/restore helpers for the Battery Stats tab.
+; Export and import the application preferences from Settings.
 Procedure ExportSettings()
   Protected target$
   SaveSettings()
@@ -7784,6 +7871,7 @@ Procedure ImportSettings()
   EnsureSettingsDirectory()
   If CopyFile(source$, SettingsPath())
     LoadSettings()
+    gPlanRowCleared = #False
     gSelectedPlan = PlanIndexByName(gSettings\LastPlan)
     If gSelectedPlan < 0 : gSelectedPlan = 1 : EndIf
     ApplySettingsToGui()
@@ -7853,7 +7941,7 @@ Procedure OpenLicenseDocument()
   EndIf
 EndProcedure
 
-; Save shared managed-plan Energy Saver settings. Overview checkboxes that can
+; Save shared managed-plan Energy Saver settings. General settings that can
 ; take a visible moment have their own spinner paths below.
 Procedure SaveSettingsFromGui()
   Protected batteryGuid$
@@ -8091,6 +8179,7 @@ Procedure SavePlanFollowModeFromGui()
     SetGadgetState(#GadgetUsePowerPilotPlans, Bool(gSettings\UsePowerPilotPlans))
     ProcedureReturn
   EndIf
+  gPlanRowCleared = #False
   gPlanFollowRequestedUse = Bool(GetGadgetState(#GadgetUsePowerPilotPlans))
   gPlanFollowApplyPending = #True
   If IsWindow(#WindowMain)
@@ -8150,14 +8239,21 @@ Procedure RunQueuedPlanFollowModeChange()
   RefreshDisplay(#True)
 EndProcedure
 
+Procedure SetColorStrength(strong.i)
+  If gSettings\ThemeMode < #ThemeModeTeal Or gSettings\StrongColors = strong : ProcedureReturn : EndIf
+  gSettings\StrongColors = strong
+  SaveSettings()
+  ApplyAppThemeVisibleRefresh()
+EndProcedure
+
 Procedure SaveThemeModeFromGui()
   If IsGadget(#GadgetThemeMode) = #False
     ProcedureReturn
   EndIf
-  If GetGadgetState(#GadgetThemeMode) = ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
+  If GetGadgetState(#GadgetThemeMode) = ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeLast)
     ProcedureReturn
   EndIf
-  gSettings\ThemeMode = ClampInt(GetGadgetState(#GadgetThemeMode), #ThemeModeWindows, #ThemeModeDark)
+  gSettings\ThemeMode = ClampInt(GetGadgetState(#GadgetThemeMode), #ThemeModeWindows, #ThemeModeLast)
   SaveSettings()
   If IsWindow(#WindowMain)
     If gThemeApplyPending
@@ -8250,8 +8346,8 @@ Procedure ApplyToolTips()
   Protected text$
 
   If enabled
-    SetTip(#GadgetPanel, "Switch between Overview, Plans, Battery Saver, Log, Graph, Stats, Power Use, Battery Test, and About.")
-    SetTip(gIntroOverview, "Choose any screen saver in Windows. This setting changes display-off timers only on PowerPilot plans.")
+    SetTip(#GadgetPanel, "Choose a page. Click the PowerPilot icon or press Alt+Space for window options.")
+    SetTip(gScreenSaverHint, "Choose any screen saver in Windows. This setting changes display-off timers only on PowerPilot plans.")
     SetTip(gFrameProcessor, "Concise CPU, graphics, and display summary.")
     SetTip(#GadgetCpuInfo, "Local CPU identity, core count, and memory.")
     SetTip(#GadgetOverviewDisplay, "Current screen state, laptop brightness when known, and Energy Saver brightness policy.")
@@ -8264,14 +8360,17 @@ Procedure ApplyToolTips()
     SetTip(gFrameOverviewBattery, "Battery runtime, draw, and capacity summary.")
     SetTip(#GadgetOverviewRuntime, "Compact live battery estimate summary from Windows and PowerPilot.")
     SetTip(#GadgetGpuInfo, "Detected GPU names. Generic iGPU names may be refined from local CPU data.")
-    SetTip(gFrameStartup, "Choose the theme, tab zoom, startup options and screen saver behavior.")
+    SetTip(gFrameStartup, "Choose how PowerPilot starts and whether to show tips.")
     SetTip(#GadgetOverviewPowerPilot, "Read/log cadence, estimated app use, and Energy Saver policy.")
     SetTip(#GadgetAutoStart, "Start PowerPilot with Windows in the tray.")
     SetTip(#GadgetKeepSettings, "Keep PowerPilot settings and edited plans during reinstall or update.")
-    SetTip(#GadgetZoom, "Change the size of text and controls on all tabs. Resizing the window only changes the layout.")
+    SetTip(#GadgetZoom, "Fit adapts to the window. Choose a percentage for fixed zoom (Alt+V).")
+    SetTip(#GadgetSaveWindow, "Open here at this size next time. A maximized window will open maximized.")
+    SetTip(#GadgetResetWindow, "Return to opening centered at the automatic size. Zoom stays unchanged.")
     SetTip(#GadgetBlankScreen, "Keep the display powered on PowerPilot plans, including while locked. Windows controls which screen saver runs and when. Sleep still applies.")
     SetTip(#GadgetScreenSaverSettings, "Choose a screen saver, wait time and sign-in options in Windows.")
-    SetTip(#GadgetThemeMode, "Use the Windows app theme, or force PowerPilot light or dark.")
+    SetTip(#GadgetThemeMode, "Follow Windows, choose Light or Dark, or select a color (Alt+T).")
+    SetTip(#GadgetStrongColors, "Use a stronger tint for the seven color themes.")
     SetTip(#GadgetThrottleMaintenance, "Ask Windows to slow safe background maintenance. On PowerPilot Battery with Energy Saver on, also auto-throttle background processes using more than 1% CPU.")
     SetTip(#GadgetDeepIdleSaver, "In tray mode, reduce hidden refresh work and tune the Battery plan for deeper idle.")
     SetTip(#GadgetEnergySaverMode, "Follow Windows copies the saved normal plan; Automatic threshold uses PowerPilot's percent; Battery plan always forces the Battery plan.")
@@ -8292,10 +8391,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetPlanFollowBusy, "Replaces the checkbox while PowerPilot is refreshing or activating plans.")
     SetTip(#GadgetUsePowerPilotPlans, "Checked: Windows power mode activates PowerPilot plans and keeps current display brightness during plan switches. Unchecked: leave standard Windows plans active.")
     SetTip(gFrameManagedPlans, "The plans PowerPilot owns: Maximum, Balanced, and Battery.")
-    SetTip(#GadgetPlanListHeaderPlan, "Static plan-list column header.")
-    SetTip(#GadgetPlanListHeaderInstalled, "Static plan-list column header.")
-    SetTip(#GadgetPlanListHeaderPurpose, "Static plan-list column header.")
-    SetTip(#GadgetPlanList, "The active PowerPilot plan is selected when one is actually in use. Select a row to edit that plan.")
+    SetTip(#GadgetPlanList, "Select a plan to edit it. Click the selected row again to clear it without changing the active plan.")
     SetTip(gFramePlanSettings, "CPU behavior for the selected plan.")
     SetTip(#GadgetPlanSummary, "Short note for the selected plan.")
     SetTip(#GadgetPlanAcEpp, "Plugged-in energy preference. 0 means fastest response; 100 means strongest efficiency preference.")
@@ -8343,7 +8439,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetBatterySmoothingMinutes, "How much recent battery history is averaged. Longer is calmer; shorter reacts faster.")
     SetTip(#GadgetBatteryStartupDrain, "Temporary percent-per-hour estimate used right after startup until fresh samples are available.")
     SetTip(#GadgetBatteryStatsReset, "Clear retained battery log rows, graph history, and current estimate learning.")
-    SetTip(#GadgetBatteryLogPreview, "Browse up to 100 rows at a time. Select multiple rows on one page to copy them together.")
+    SetTip(#GadgetBatteryLogPreview, "Click a selected row to clear it. Use Ctrl or Shift to select several rows on this page.")
     SetTip(#GadgetLogOldest, "Jump to the oldest retained entries.")
     SetTip(#GadgetLogOlder, "Show the previous page of entries.")
     SetTip(#GadgetLogNewer, "Show the next page of entries.")
@@ -8413,7 +8509,7 @@ Procedure ApplyToolTips()
     SetTip(#GadgetExit, "Exit PowerPilot and remove the tray icon.")
   Else
     SetTip(#GadgetPanel, "")
-    SetTip(gIntroOverview, "")
+    SetTip(gScreenSaverHint, "")
     SetTip(gFrameProcessor, "")
     SetTip(#GadgetCpuInfo, "")
     SetTip(#GadgetOverviewDisplay, "")
@@ -8431,6 +8527,9 @@ Procedure ApplyToolTips()
     SetTip(#GadgetAutoStart, "")
     SetTip(#GadgetKeepSettings, "")
     SetTip(#GadgetZoom, "")
+    SetTip(#GadgetSaveWindow, "")
+    SetTip(#GadgetResetWindow, "")
+    SetTip(#GadgetStrongColors, "")
     SetTip(#GadgetScreenSaverSettings, "")
     SetTip(#GadgetBlankScreen, "")
     SetTip(#GadgetThrottleMaintenance, "")
@@ -8452,9 +8551,6 @@ Procedure ApplyToolTips()
     SetTip(#GadgetPlanFollowBusy, "")
     SetTip(#GadgetUsePowerPilotPlans, "")
     SetTip(gFrameManagedPlans, "")
-    SetTip(#GadgetPlanListHeaderPlan, "")
-    SetTip(#GadgetPlanListHeaderInstalled, "")
-    SetTip(#GadgetPlanListHeaderPurpose, "")
     SetTip(#GadgetPlanList, "")
     SetTip(gFramePlanSettings, "")
     SetTip(#GadgetPlanSummary, "")
@@ -8918,7 +9014,7 @@ Procedure PrepareWindowForDisplay()
   gWindowPreparingForDisplay = #True
   SendMessage_(hwnd, #WM_SETREDRAW, #False, 0)
   RefreshPlanList(#True)
-  RefreshPlanEditor()
+  If Not gPlanRowCleared : RefreshPlanEditor() : EndIf
   RefreshBattery(#True)
   RefreshBatteryLogPreview()
   RefreshBatterySaverSummary()
@@ -8964,10 +9060,17 @@ Procedure RevealMainWindow()
     ProcedureReturn
   EndIf
   hwnd = WindowID(#WindowMain)
-  HideWindow(#WindowMain, #False)
+  KeepMainWindowOnScreen(hwnd)
+  If gMaximizeOnReveal
+    gMaximizeOnReveal = #False
+    ShowWindow_(hwnd, #SW_SHOWMAXIMIZED)
+  Else
+    HideWindow(#WindowMain, #False)
+  EndIf
   If IsIconic_(hwnd)
     ShowWindow_(hwnd, #SW_RESTORE)
   EndIf
+  KeepMainWindowOnScreen(hwnd)
   SetForegroundWindow_(hwnd)
   UpdateWindow_(hwnd)
 EndProcedure
@@ -9068,9 +9171,15 @@ Procedure HandleAction(gadget.i)
     Case #GadgetPlanList
       row = GetGadgetState(#GadgetPlanList)
       If row >= 0 And row <= 2
-        gSelectedPlan = row
-        RefreshPlanEditor()
+        gPlanRowCleared = #False
+        If row <> gSelectedPlan
+          gSelectedPlan = row
+          RefreshPlanEditor()
+        EndIf
+      Else
+        gPlanRowCleared = #True
       EndIf
+      UpdateDependentSettingControls()
 
     Case #GadgetPlanSave
       SavePlanEditor()
@@ -9082,9 +9191,13 @@ Procedure HandleAction(gadget.i)
       SavePlanFollowModeFromGui()
 
     Case #GadgetThemeMode
-      If GetGadgetState(#GadgetThemeMode) <> ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeDark)
+      If GetGadgetState(#GadgetThemeMode) <> ClampInt(gSettings\ThemeMode, #ThemeModeWindows, #ThemeModeLast)
         SaveThemeModeFromGui()
       EndIf
+
+    Case #GadgetStrongColors
+      SetColorStrength(Bool(GetGadgetState(#GadgetStrongColors)))
+
 
     Case #GadgetAutoStart
       SaveAutoStartModeFromGui()
@@ -9166,6 +9279,9 @@ Procedure HandleAction(gadget.i)
     Case #GadgetLogShowAverage, #GadgetLogShowInstant, #GadgetLogShowWindows, #GadgetLogShowConnected, #GadgetLogShowPower, #GadgetLogShowScreen, #GadgetLogShowBrightness, #GadgetLogShowEvents
       SaveLogDisplaySettingsFromGui()
 
+    Case #GadgetSaveWindow, #GadgetResetWindow
+      SaveWindowDefault(Bool(gadget = #GadgetResetWindow))
+
     Case #GadgetSettingsExport
       ExportSettings()
 
@@ -9242,6 +9358,29 @@ EndProcedure
 Procedure HandleMenu(menu.i)
   Protected active.i
   Select menu
+    Case #MenuView, #MenuTheme
+      ShowViewMenu(menu)
+      ProcedureReturn
+    Case #MenuWindow
+      ; Alt+W opens the same system menu as Alt+Space and the title icon.
+      PostMessage_(WindowID(#WindowMain), #WM_SYSCOMMAND, #SC_KEYMENU, #VK_SPACE)
+      ProcedureReturn
+    Case #MenuFit
+      SetTabZoom(#TabZoomFit)
+      ProcedureReturn
+    Case #MenuScaleFirst To #MenuThemeFirst-1
+      SetTabZoom(Val(StringField(#TabZoomOptions$, menu-#MenuScaleFirst+1, "|")))
+      ProcedureReturn
+    Case #MenuThemeFirst To #MenuThemeFirst+#ThemeModeLast
+      SetGadgetState(#GadgetThemeMode, menu-#MenuThemeFirst)
+      SaveThemeModeFromGui()
+      ProcedureReturn
+    Case #MenuMild, #MenuStrong
+      SetColorStrength(Bool(menu = #MenuStrong))
+      ProcedureReturn
+    Case #MenuCenter To #MenuRightHalf
+      PositionMainWindow(menu)
+      ProcedureReturn
     Case #MenuOpen
       ShowFromTray()
       ProcedureReturn
@@ -9251,6 +9390,11 @@ Procedure HandleMenu(menu.i)
       active = GetActiveGadget()
       If active = #GadgetBatteryLoadMinutes
         ApplyBatteryCalibrationTargetMinutes(#True)
+      ElseIf active = #GadgetPanel
+        ; With button-style tabs the arrow keys move focus. The window
+        ; owns Enter, so pass it on as the native select key.
+        SendMessage_(GadgetID(active), #WM_KEYDOWN, #VK_SPACE, 0)
+        SendMessage_(GadgetID(active), #WM_KEYUP, #VK_SPACE, 0)
       ElseIf IsGadget(active) And GadgetType(active) = #PB_GadgetType_ComboBox
         ; The window shortcut consumes Enter before the open list sees it.
         If SendMessage_(GadgetID(active), #CB_GETDROPPEDSTATE, 0, 0)
@@ -9270,12 +9414,50 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
   Protected screenEvent$
   Protected energySaverState.i
   Protected closeForAppRestart.i
+  ; PureBasic also calls us for child windows such as PureScrollAreaChild.
+  ; These use parent-relative coordinates and may exceed the screen by
+  ; design. Only the main frame owns placement, menu and session events.
+  ; Keep the color messages for nested native controls in dark themes.
+  If hwnd <> WindowID(#WindowMain)
+    Select message
+      Case #WM_CTLCOLOREDIT, #WM_CTLCOLORLISTBOX, #WM_CTLCOLORSTATIC, #WM_CTLCOLORBTN
+        ; Use the shared brushes below.
+      Default
+        ProcedureReturn #PB_ProcessPureBasicEvents
+    EndSelect
+  EndIf
   Select message
+    Case #WM_INITMENUPOPUP
+      If wParam = GetSystemMenu_(hwnd, #False)
+        UpdateWindowMenu(hwnd, wParam)
+      EndIf
+    Case #WM_SYSCOMMAND
+      ; Windows reserves the low four bits. Leave all standard commands
+      ; including Move, Size, Maximize, Restore and Close to Windows.
+      Protected placement.i = WindowMenuCommand(wParam)
+      If placement
+        PositionMainWindow(placement)
+        ProcedureReturn 0
+      EndIf
+
+    Case #WM_GETMINMAXINFO
+      SetWindowTrackLimits(hwnd, lParam)
+      ProcedureReturn 0
+
+    Case #WM_POWERPILOT_FIT_WINDOW
+      gWindowFitPending = #False
+      KeepMainWindowOnScreen(hwnd)
+      ProcedureReturn 0
+
+    Case #WM_MOVE, #WM_SIZE
+      If Not IsIconic_(hwnd) And Not IsZoomed_(hwnd) : QueueWindowFit(hwnd) : EndIf
+
     Case #WM_ENTERSIZEMOVE
       gSizingMainWindow = #True
     Case #WM_EXITSIZEMOVE
       ; A drag can queue many resize events. Lay out the final client area once.
       gSizingMainWindow = #False
+      KeepMainWindowOnScreen(hwnd)
       PostEvent(#PB_Event_SizeWindow, #WindowMain, 0)
 
     Case #WM_CTLCOLOREDIT, #WM_CTLCOLORLISTBOX
@@ -9308,7 +9490,13 @@ Procedure.i MainWindowCallback(hwnd.i, message.i, wParam.i, lParam.i)
       ShowFromTray()
       ProcedureReturn #True
 
-    Case #WM_SETTINGCHANGE
+    Case #WM_DPICHANGED, #WM_DISPLAYCHANGE
+      ; Let PureBasic process the native size first, then remeasure the page.
+      QueueWindowFit(hwnd)
+      PostEvent(#PB_Event_SizeWindow, #WindowMain, 0)
+
+    Case #WM_SETTINGCHANGE, #WM_THEMECHANGED
+      If message = #WM_SETTINGCHANGE And wParam = #SPI_SETWORKAREA : QueueWindowFit(hwnd) : EndIf
       If gSettings\ThemeMode = #ThemeModeWindows And gThemeDarkActive <> WindowsAppsUseDarkTheme()
         ApplyAppThemeVisibleRefresh()
       EndIf
@@ -9398,40 +9586,47 @@ EndProcedure
 ; PureBasic's DPI-aware window and gadgets use logical pixels throughout.
 Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   Protected flags.i = #PB_Window_SystemMenu | #PB_Window_MinimizeGadget | #PB_Window_MaximizeGadget | #PB_Window_SizeGadget | #PB_Window_ScreenCentered | #PB_Window_Invisible
-  Protected work.RECT, initialW.i = #MainWindowBaseWidth, initialH.i = #MainWindowBaseHeight
+  Protected work.RECT, initial.SIZE, initialW.i = #MainWindowBaseWidth, initialH.i = #MainWindowBaseHeight
   Protected tab.i
   If SystemParametersInfo_(#SPI_GETWORKAREA, 0, @work, 0)
-    initialW = ClampInt(DesktopUnscaledX(work\right - work\left) - 64, 320, #MainWindowBaseWidth)
-    initialH = ClampInt(DesktopUnscaledY(work\bottom - work\top) - 88, 260, #MainWindowBaseHeight)
+    InitialClientSize(@work, @initial)
+    initialW = initial\cx : initialH = initial\cy
   EndIf
   ClearList(gUiBoldHwnds())
-  gUiScale = gSettings\TabZoom / 100.0
+  gUiScale = EffectiveTabZoom(initialW, initialH) / 100.0
   OpenWindow(#WindowMain, 0, 0, initialW, initialH, #AppFullName$, flags)
-  WindowBounds(#WindowMain, ClampInt(initialW, 320, #MainWindowMinWidth), ClampInt(initialH, 260, #MainWindowMinHeight), #PB_Ignore, #PB_Ignore)
   AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Return, #MenuMainEnter)
+  AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Alt | #PB_Shortcut_V, #MenuView)
+  AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Alt | #PB_Shortcut_T, #MenuTheme)
+  AddKeyboardShortcut(#WindowMain, #PB_Shortcut_Alt | #PB_Shortcut_W, #MenuWindow)
   SetWindowCallback(@MainWindowCallback(), #WindowMain)
+  AddWindowMenuItems(WindowID(#WindowMain))
   RegisterDisplayPowerNotification(WindowID(#WindowMain))
   gFontShell = LoadFont(#PB_Any, "Segoe UI", #UiFontBaseSize)
   EnsureUiFonts(Round(#UiFontBaseSize * gUiScale, #PB_Round_Nearest))
   CreateTrayMenu()
   SetupTray()
 
-  PanelGadget(#GadgetPanel, 16, 12, initialW - 32, initialH - 76)
-  ; Native wrapping keeps all nine tabs reachable without clipped captions.
-  SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, GetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE) | #TCS_MULTILINE)
+  ; The native tab control handles focus, keyboard navigation and wrapping.
+  ; Its associated pages are separate scroll areas so only the header
+  ; shares its width with the two buttons. The content always spans the window.
+  PanelGadget(#GadgetPanel, 16, 12, initialW - 32, 44)
+  SetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE, GetWindowLongPtr_(GadgetID(#GadgetPanel), #GWL_STYLE) | #TCS_MULTILINE | #TCS_RAGGEDRIGHT | #TCS_BUTTONS)
   If gFontShell : SetGadgetFont(#GadgetPanel, FontID(gFontShell)) : EndIf
-  ApplyPanelTabSpacing()
-  For tab = 0 To 8
+  For tab = 0 To #MainTabCount-1
     AddGadgetItem(#GadgetPanel, -1, PanelTabTitle(tab))
-    BeginThemeTab()
-    LayoutTabContent(tab, initialW - 104, initialH - 164, #True)
-    CloseGadgetList()
   Next
   CloseGadgetList()
+  ButtonGadget(#GadgetHideToTray, 0, 0, 112, 32, "Hide to tray")
+  ButtonGadget(#GadgetExit, 0, 0, 76, 32, "Exit")
+  For tab = 0 To #MainTabCount-1
+    BeginThemeTab()
+    LayoutTabContent(tab, initialW - 80, initialH - 100, #True)
+    CloseGadgetList()
+  Next
   PopulateTabControls()
-
-  ButtonGadget(#GadgetHideToTray, 0, 0, 120, 32, "Hide to tray")
-  ButtonGadget(#GadgetExit, 0, 0, 96, 32, "Exit")
+  MeasureCompactWindow()
+  RestoreWindowDefault(WindowID(#WindowMain))
   StoreUiBaseLayout()
   ApplyMainWindowLayoutScale()
 
@@ -9456,9 +9651,9 @@ Procedure CreateMainWindow(showWindow.i, applyHiddenStartupSettings.i = #False)
   AddGadgetItem(#GadgetEnergySaverMode, -1, "Follow Windows")
   AddGadgetItem(#GadgetEnergySaverMode, -1, "Automatic threshold")
   AddGadgetItem(#GadgetEnergySaverMode, -1, "Battery plan always")
-  AddGadgetItem(#GadgetThemeMode, -1, "Windows")
-  AddGadgetItem(#GadgetThemeMode, -1, "Light")
-  AddGadgetItem(#GadgetThemeMode, -1, "Dark")
+  For tab = #ThemeModeWindows To #ThemeModeLast
+    AddGadgetItem(#GadgetThemeMode, -1, ThemeModeName(tab))
+  Next
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Follow Windows")
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Do nothing")
   AddGadgetItem(#GadgetBatteryLowAction, -1, "Sleep")

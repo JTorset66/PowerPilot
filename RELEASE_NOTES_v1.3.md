@@ -2,24 +2,26 @@
 
 PowerPilot v1.3 is the next release line after v1.1. It keeps the same fixed-plan model while tightening hidden startup, tray behavior, dependent settings, layout, and view scaling.
 
-Current release build **v1.3.2612.32505**.
+Current release build **v1.3.2612.38670**.
 
-## Centered pages and rounded sections
+## Settings, themes and window layout
 
-- All nine tabs now center their content as a group. Labels stay aligned with their fields as sections move between one and two columns.
-- Rounded page borders, finer section outlines and subtle shading separate groups in both light and dark themes. A blue underline marks the active tab.
-- Resizing keeps your chosen **Zoom** level. The graph and log can use extra width on larger displays.
+- **Settings** brings together startup, screen saver, theme, zoom and window preferences. Plan and battery controls stay on their own tabs.
+- **Fit** scales the page as you resize. Choose a fixed zoom from 80% to 200% to keep the text size steady. Tabs wrap in narrow windows, and pages use the available width on large screens.
+- **Save size and position** remembers where to open PowerPilot. Click the title bar icon or press **Alt+Space** to center the window, restore its default size or use half the screen.
+- Follow Windows, choose Light or Dark, or pick one of seven color themes. **Strong colors** deepens the tint. Plans and Log use alternating row colors. Click a selected row to clear it without changing the active power plan.
+- Fixed a problem at **200% zoom** that could shift the page sideways and cut off controls when scrolling.
 
-Both GUI test runs passed 288 layouts each, including checks for overlapping sections and controls outside their borders. Scrolling over the graph and closed dropdowns still moves the page without changing settings.
+Tests passed across all ten tabs, including 720 layouts and 120 checks for page size and position at 200% zoom and Fit.
 
 ## Windows x64 downloads
 
-Run `PowerPilot_V1.3.2612.32505_Setup.exe` to install or upgrade. To retain your preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+Run `PowerPilot_V1.3.2612.38670_Setup.exe` to install or upgrade. To retain preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
 
 | File | SHA-256 |
 | --- | --- |
-| `PowerPilot_V1.3.2612.32505_Setup.exe` | `a7a786612b04e54784592745301b3de06ae16792b2ccb77404cc9bd9e6490c11` |
-| `PowerPilot_V1.3.2612.32505.exe` | `660e14b60902d5ba52a979e6a8846525848b1fac0198359019a60adbfd89e9f3` |
+| `PowerPilot_V1.3.2612.38670_Setup.exe` | `f80193f2aad77e8c059f186b261e374b75ba931388dcf506b49a7895498b94a5` |
+| `PowerPilot_V1.3.2612.38670.exe` | `4a2063b969970ccbade4e19ddb2ab82eb7e445b812dbe61960979d98e4a7ce7b` |
 
 [Previous releases and checksums](GITHUB_RELEASE_CHANGELOG.txt)
 

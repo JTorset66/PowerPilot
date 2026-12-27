@@ -4,6 +4,29 @@ Keep this file as the copy/paste source for GitHub Releases. Add new releases at
 
 ---
 
+## PowerPilot v1.3.2612.38670
+
+### Settings, themes and window layout
+
+- **Settings** brings together startup, screen saver, theme, zoom and window preferences. Plan and battery controls stay on their own tabs.
+- **Fit** scales the page as you resize. Choose a fixed zoom from 80% to 200% to keep the text size steady. Tabs wrap in narrow windows, and pages use the available width on large screens.
+- **Save size and position** remembers where to open PowerPilot. Click the title bar icon or press **Alt+Space** to center the window, restore its default size or use half the screen.
+- Follow Windows, choose Light or Dark, or pick one of seven color themes. **Strong colors** deepens the tint. Plans and Log use alternating row colors. Click a selected row to clear it without changing the active power plan.
+- Fixed a problem at **200% zoom** that could shift the page sideways and cut off controls when scrolling.
+
+Tests passed across all ten tabs, including 720 layouts and 120 checks for page size and position at 200% zoom and Fit.
+
+### Windows x64 downloads
+
+Run `PowerPilot_V1.3.2612.38670_Setup.exe` to install or upgrade. To retain preferences, enable **Keep settings** in your current version before upgrading. Both executables are unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| `PowerPilot_V1.3.2612.38670_Setup.exe` | `f80193f2aad77e8c059f186b261e374b75ba931388dcf506b49a7895498b94a5` |
+| `PowerPilot_V1.3.2612.38670.exe` | `4a2063b969970ccbade4e19ddb2ab82eb7e445b812dbe61960979d98e4a7ce7b` |
+
+---
+
 ## PowerPilot v1.3.2612.32505
 
 ### Centered pages and rounded sections

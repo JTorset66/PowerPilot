@@ -34,18 +34,9 @@ Use Overview to see the current state.
 - `Latest action` shows the latest thing PowerPilot did.
 - `Hardware` summarizes CPU, memory, graphics, and display state.
 - `Battery Runtime` summarizes watts, runtime estimates, capacity, and wear.
-- `PowerPilot` shows read/log cadence, app-use sampling, Energy Saver policy, and startup controls.
+- **PowerPilot activity** shows the read and log intervals, app power estimates and Energy Saver policy.
 
-Most users can leave these defaults enabled:
-
-- `Start with Windows` starts PowerPilot hidden in the tray after sign-in, reapplies saved settings, observes Windows power mode, and stays hidden until you open it. When `Use PowerPilot plans` is checked, it also keeps the matching PowerPilot plan active.
-- `Keep settings`
-- **Screen saver mode** keeps the display powered on PowerPilot plans, even when locked. Open **Screen saver settings** to select any Windows saver, wait time and sign-in options. Choose Blank for a black screen. Clearing the box restores the prior display timers. Sleep still applies.
-- **Zoom** on Overview sets a saved size for all tabs, relative to Windows display scaling. Narrow windows wrap the tab strip and stack sections. Wider windows provide extra room for graphs, logs and controls.
-- `Show tips`
-- `Theme`: Windows, Light, or Dark.
-
-The behavior checkboxes in Overview and Battery Saver save after a short debounce so rapid on/off clicks settle to the final visible state.
+The last tab, **Settings**, holds general preferences. All pages fill the available space at every zoom. In narrow windows sections stack, and scroll bars appear when needed.
 
 ### Plans
 
@@ -98,6 +89,8 @@ Remaining-time fields:
 
 ### PowerPilot Log
 
+The Log and Plans lists use alternating row colors. The theme accent marks the selected rows. Click a selected row again to clear just that row. Clearing the plan selection pauses editing and leaves the active plan unchanged.
+
 Use PowerPilot Log when you want details or a copyable CSV.
 
 The log can include:
@@ -137,13 +130,11 @@ Use Battery Stats for summaries.
 - `Today`: today's range, active battery time, active drain, wear, and cycles.
 - `Visible Log Columns`: hides or shows optional log columns, including average time, now/rate, Windows time, plugged-in state, battery watts, screen event, laptop brightness, and marker rows including app, screen, Energy Saver, and Battery Test entries.
 - `Battery Analysis`: when analysis last ran, retained rows/spans pulled, covered time interval, stable capacity, normal power, runtime, calibration, charging, and a local stats-helper note. `Refresh analysis` forces a fresh battery read/log row before rebuilding it.
-- `Export settings` and `Import settings`: manual settings backup and restore.
 
 During vendor battery calibration, Windows can report plugged in and discharging at the same time. PowerPilot treats that as active battery use while still showing that external power is present.
 
 `Avg active drain` is the average battery drop per hour while awake and on battery. `Total battery used today` adds up each on-battery discharging period. Example: 80% to 60% counts as 20%; after charging back to 90%, 90% to 70% counts as another 20%. Recharging does not subtract from the total, so the value can go over 100% in one day.
 
-Settings backup is optional. PowerPilot normally keeps settings during updates when `Keep settings` is enabled.
 
 ### Power Use
 
@@ -197,6 +188,19 @@ It shows:
 - `USER MANUAL`, `README`, and `LICENSE` buttons for opening the bundled manual, guide, and license text
 - update, settings, documentation, and uninstall notes
 - boundaries for the Power Use estimate, including that it is not a hardware power meter
+
+### Settings
+
+- **Appearance** follows Windows or uses Light, Dark or one of seven color themes. **Strong colors** increases the tint on color themes.
+- **Window and zoom** shows the app and Windows scales. Use **Fit** for automatic sizing or **80% to 200%** for a fixed size. Both let sections adapt to the window.
+- **Save size and position** remembers where to open PowerPilot next time, including a maximized window. **Reset** restores the centered default. If the screen changes, the window fits the available work area.
+- **Startup and tips** controls whether PowerPilot starts in the tray at sign-in and shows hover help.
+- **Saved settings** includes **Keep settings on reinstall** for preferences and edited plans. Use **Export settings** to create an INI backup and **Import settings** to restore one.
+- **Screen saver mode** keeps the display powered on PowerPilot plans, even when locked. Open **Screen saver settings** to select any Windows saver, wait time and sign-in options. Choose Blank for a black screen. Clearing the box restores the prior display timers. Sleep still applies.
+
+Use Alt+V for zoom and Alt+T for themes. Click the top-left PowerPilot icon or press Alt+Space or Alt+W for window sizing and placement.
+
+The tabs wrap when space is tight. **Hide to tray** keeps PowerPilot running. **Exit** closes it.
 
 ## Screen Brightness Logging
 

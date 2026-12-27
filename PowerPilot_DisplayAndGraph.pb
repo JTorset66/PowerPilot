@@ -888,6 +888,17 @@ Procedure DrawBatteryGraph()
     graphAxisColor = RGB(178, 178, 174)
     graphTextColor = RGB(236, 236, 232)
     graphSubtleTextColor = RGB(192, 192, 188)
+  ElseIf gSettings\ThemeMode >= #ThemeModeTeal
+    ; Tint the chart paper, axes and grid. Keep data and event colors stable.
+    graphBackColor = ThemeBlend(gThemeSectionColor, gThemePageColor, 20)
+    graphGridMajorColor = ThemeBlend(graphBackColor, gThemeTextColor, 38)
+    graphGridMinorColor = ThemeBlend(graphBackColor, gThemeTextColor, 12)
+    graphGridColor = ThemeBlend(graphBackColor, gThemeTextColor, 26)
+    graphBorderLightColor = gThemeSectionEdge
+    graphBorderDarkColor = gThemePageEdge
+    graphAxisColor = gThemeTextColor
+    graphTextColor = gThemeTextColor
+    graphSubtleTextColor = gThemeSubtleTextColor
   Else
     graphBackColor = RGB(250, 250, 248)
     graphGridMajorColor = RGB(154, 154, 148)

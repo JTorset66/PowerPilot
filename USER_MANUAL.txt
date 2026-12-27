@@ -143,11 +143,20 @@ The main window uses one tab strip:
 7. Power use
 8. Battery test
 9. About
+10. Settings
 
-The window starts at a size that fits the Windows work area and display
-scaling. In narrower windows, tab names wrap and sections stack. Use the
-scroll bars to reach content that does not fit. The Log and Graph expand
-with the window. Resizing keeps your chosen text and control sizes.
+Hide to tray and Exit are to the right of the tabs. Hide to tray keeps
+PowerPilot running. Exit stops it and removes the tray icon.
+
+Click the PowerPilot icon at the top left or press Alt+Space or Alt+W.
+The window menu includes Default size, Center on screen, Left half and
+Right half. The half-screen options need room for two windows.
+On Windows 11, hover over Maximize for Snap layouts.
+
+Sections fill the available width and height at every zoom. When space
+is tight, tabs wrap and sections stack. Scroll to see any remaining rows.
+When you finish moving or resizing, PowerPilot keeps the window inside
+the screen's work area, clear of the taskbar.
 
 Scrolling over a closed drop-down list scrolls the page and keeps the
 current setting. Click the list to open it, then click the option you
@@ -210,60 +219,6 @@ PowerPilot:
 - Estimated app battery cost.
 - Energy Saver policy summary.
 
-Overview settings:
-
-- Start with Windows
-  Starts PowerPilot with the signed-in Windows user. Startup is hidden in the
-  tray so plans and saved policies are applied without opening the window.
-
-- Keep settings
-  Keeps PowerPilot settings and edited managed plans across reinstall/update
-  flows where possible.
-
-- Zoom
-  Choose 80% to 200% for text and controls on all nine tabs. The default
-  100% uses your Windows display scaling. PowerPilot remembers your choice.
-  After Restore Down or a resize, each tab fits sections side by side
-  where there is room and stacks them where needed. Each page centers
-  its sections together, keeping labels aligned with their controls.
-  Zoom stays the same.
-
-- Screen saver mode
-  Open Screen saver settings to choose any Windows screen saver, wait time
-  and sign-in behavior. Choose Blank for a black screen or another saver
-  for animation. If Windows is set to None, the desktop stays visible.
-
-  Select Screen saver mode to keep the display powered on all three
-  PowerPilot plans while idle or locked, on AC and battery. Sleep and
-  lid actions still apply. A powered display uses more battery.
-
-  The option remains active after Exit. Clear it to restore the display
-  timers. Windows keeps your screen saver settings. On an upgrade from
-  the older Blank mode, clearing the option restores the previous saver
-  only if the forced Blank saver is still selected.
-
-- Show tips
-  Enables or disables hover tooltips.
-
-The behavior checkboxes in Overview and Runtime Saver save after a short
-debounce so rapid on/off clicks settle to the final visible state. This
-includes Start with Windows, Keep settings, Show tips, Throttle background
-processes, and Deep idle saver.
-
-- Theme
-  Controls the app colors. Windows follows the current Windows app theme.
-  Light keeps the original light appearance. Dark forces PowerPilot dark.
-  The setting changes colors only; it does not change saved plans, battery
-  policies, logs, or startup behavior.
-
-Bottom buttons:
-
-- Hide to tray
-  Hides the window to the notification area.
-
-- Exit
-  Stops PowerPilot and removes the tray icon.
-
 
 7. Plans Tab
 ------------
@@ -294,8 +249,10 @@ PowerPilot-owned plans:
 
 The selected row follows the PowerPilot plan Windows is actually using when a
 managed plan is active. Select another row only when you want to edit that plan.
-The Plan, Installed, and Purpose headers are static labels and do not use the
-native hover highlight.
+The columns stay fixed. Alternating row colors help you follow a line.
+The theme accent marks the selection. Click that row again to clear it.
+Plan tuning stays disabled until you select a plan. Clearing a selection
+leaves the active Windows power plan unchanged.
 
 - PowerPilot Maximum
   Intended for Best performance.
@@ -498,8 +455,9 @@ Summary:
 9. PowerPilot Log Tab
 ---------------------
 
-The PowerPilot Log tab controls battery sampling, estimates, and retained CSV
-rows.
+The Log tab controls battery sampling, estimates and retained CSV rows.
+Alternate shading helps you read across each row. Selected rows use the
+theme accent. These colors only affect the display.
 
 Sampling and Estimates:
 
@@ -574,6 +532,9 @@ Columns include:
 - Batt W
 - Screen
 - Laptop %
+
+Click a selected Log row to clear just that row. Use Ctrl to select
+separate rows and Shift to select a range.
 
 Buttons:
 
@@ -716,14 +677,6 @@ Display only:
 
 - The visible column choices are for readability.
 - Full CSV copy keeps all retained columns.
-
-Settings buttons:
-
-- Export settings
-  Saves PowerPilot settings to an INI file you choose.
-
-- Import settings
-  Restores PowerPilot settings from an exported INI file.
 
 Battery Analysis:
 
@@ -955,7 +908,57 @@ Buttons:
   Opens LICENSE.txt.
 
 
-15. Installer, Update, and Uninstall Notes
+15. Settings Tab
+----------------
+
+Settings is the last tab. It includes the screen saver and general
+preferences. Plan, battery, log, graph and test controls stay with
+their related readings.
+
+Appearance
+  Choose Windows to follow system changes or select Light or Dark.
+  Teal, Sky blue, Sage, Lavender, Rose, Peach and Amber support mild
+  and strong colors. Select Strong colors to increase the tint.
+
+Window and zoom
+  Fit changes text and control sizes as the window changes size.
+  Choose 80% to 200% for a fixed size relative to Windows scaling.
+  Both modes let sections expand or stack. The tab shows the current
+  PowerPilot zoom and Windows scale. Alt+V opens the zoom choices.
+  Alt+T opens the theme choices.
+
+  Move and resize the window, then click Save size and position. PowerPilot
+  uses that screen and size the next time it starts. If you save while
+  maximized, it opens maximized. If the screen is missing, the window fits
+  an available screen. Reset returns to opening centered and keeps your zoom.
+
+Startup and tips
+  Start with Windows opens PowerPilot in the tray at sign-in and applies
+  your saved settings. Show tips displays help when you point at controls.
+
+Saved settings
+  Select Keep settings on reinstall to retain preferences and edited
+  power plans during updates. Export settings creates an INI backup.
+  Import settings restores your preferences from a saved file.
+
+Startup, tips and retention changes save after a short pause.
+
+Screen saver
+  Open Screen saver settings to choose a Windows saver, wait time and
+  sign-in options. Blank gives a black screen. None leaves the desktop
+  visible.
+
+  Screen saver mode keeps the display powered on all three PowerPilot
+  plans, even when locked or on battery. Sleep and lid actions still
+  apply. Keeping the display powered uses more battery.
+
+  The setting stays active after Exit. Clear it to restore the previous
+  display timers. Windows keeps your chosen saver. When upgrading from
+  the old Blank mode, the previous saver is restored only if Blank is
+  still selected.
+
+
+16. Installer, Update, and Uninstall Notes
 ------------------------------------------
 
 The installer installs:
@@ -970,8 +973,8 @@ The installer installs:
 - Windows uninstall metadata.
 
 Updates can close an older PowerPilot instance and start the new one hidden in
-the tray. Settings are per-user and are normally preserved when "Keep settings"
-is enabled.
+the tray. Each user can preserve preferences and edited plans by selecting
+Keep settings on reinstall in Settings.
 
 The installer and app use hidden same-EXE command-line modes for plan refresh,
 startup registration, update-close logging, old-version cleanup, and hidden
@@ -981,7 +984,7 @@ Uninstall removes installed app-owned files. User settings and logs may remain
 depending on the selected uninstall/update flow and the Keep settings choice.
 
 
-16. Troubleshooting
+17. Troubleshooting
 -------------------
 
 Brightness is blank:
@@ -1017,16 +1020,16 @@ Tray icon opens slowly:
   window.
 
 
-17. Recommended Everyday Setup
+18. Recommended Everyday Setup
 ------------------------------
 
 For normal use:
 
 - Enable Start with Windows.
-- Keep settings enabled.
+- Enable Keep settings on reinstall.
 - Use Screen saver mode if you want the display to stay powered until sleep.
 - Leave Show tips enabled until the layout is familiar.
-- Leave Theme on Windows unless you want to force Light or Dark.
+- Use Windows under Theme to follow the system's light or dark setting.
 - Use Follow Windows unless you specifically want a custom threshold or Battery plan always.
 - Leave Brightness unchecked if you want PowerPilot to avoid changing Windows
   Energy Saver brightness.

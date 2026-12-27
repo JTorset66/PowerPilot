@@ -1,26 +1,28 @@
 # PowerPilot Startup Context
 
-Last updated: 2026-12-23
+Last updated: 2026-12-27
 
 ## Verified build state
 
 - Source file compiled successfully: PowerPilot_V1.3.pb
-- Main build artifact verified: .\build\v1.3.2612.32505\PowerPilot_V1.3.2612.32505.exe
-- Installer assembly verified: .\build\v1.3.2612.32505\PowerPilot_V1.3.2612.32505_Setup.exe
+- Main build artifact verified: PowerPilot_V1.3.2612.38670.exe
+- Installer assembly verified: PowerPilot_V1.3.2612.38670_Setup.exe
 
 Latest verified artifact details:
 
-- .\build\v1.3.2612.32505\PowerPilot_V1.3.2612.32505.exe
-  - Size: 1,340,928 bytes
-  - Last write time: 2026-12-23 13:45:27
-  - SHA-256: 660E14B60902D5BA52A979E6A8846525848B1FAC0198359019A60ADBFD89E9F3
-- .\build\v1.3.2612.32505\PowerPilot_V1.3.2612.32505_Setup.exe
-  - Size: 2,504,014 bytes
-  - Last write time: 2026-12-23 13:45:29
-  - SHA-256: A7A786612B04E54784592745301B3DE06AE16792B2CCB77404CC9BD9E6490C11
+- PowerPilot_V1.3.2612.38670.exe
+  - Size: 1,473,536 bytes
+  - Last write time: 2026-12-27 20:30:14
+  - SHA-256: 4A2063B969970CCBADE4E19DDB2AB82EB7E445B812DBE61960979D98E4A7CE7B
+- PowerPilot_V1.3.2612.38670_Setup.exe
+  - Size: 2,545,890 bytes
+  - Last write time: 2026-12-27 20:33:28
+  - SHA-256: F80193F2AAD77E8C059F186B261E374B75BA931388DCF506B49A7895498B94A5
 
 ## Current feature notes
 
+- Settings holds general preferences, including Fit, fixed zoom, screen saver and saved window placement.
+- All ten tabs use the available width. Only the main window is constrained to the monitor work area.
 - Control keeps only the Maximum, Balanced, and Battery plans.
 - The tray app observes Windows power mode and can map it to PowerPilot plans.
 - Plan creation refreshes PowerPilot plans from the current non-PowerPilot Windows plan when one is selected.
@@ -29,7 +31,7 @@ Latest verified artifact details:
 
 ## Installer status
 
-- Installer assembly was rebuilt successfully with build-installer.ps1.
+- The unsigned Windows x64 upgrade was installed and verified. All nine installed files matched the build.
 - Latest install verification, when available, is tracked in CHAT_MEMORY\LATEST_INSTALL.md.
 - This file confirms build and installer assembly status inside the project directory for quick startup reference.
 

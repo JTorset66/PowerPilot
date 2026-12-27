@@ -8,9 +8,10 @@ This map describes the current `PowerPilot_V1.3.pb` source layout so stale code 
 
 - `PowerPilot_BatteryTest.pb` - Battery Test, calibration, CPU drain helper, and plan comparison workflows.
 - `PowerPilot_BlankScreen.pb` opens Windows screen saver settings and manages display timers, local recovery data and legacy Blank backups.
-- `PowerPilot_TabLayout.pb` builds and reflows all nine pages in logical units. `ApplyMainWindowLayoutScale` tracks viewport, DPI and saved zoom separately. `ChangeTabZoom` handles the Overview combo box. `LayoutTabViewport` centers the content and `PositionTabFrames` records the page and section bounds.
+- `PowerPilot_TabLayout.pb` lays out all ten tabs. `LayoutWindowCommands` measures the wrapped header beside the tray and exit buttons. `ShowTabPage` switches full-width scroll areas. `LayoutTabViewport` measures the selected page at the current zoom and distributes spare height between rows. `PositionTabFrames` places the borders. `LayoutSettings` and `BuildViewMenu` share preferences. `AddWindowMenuItems` extends the Windows system menu. `WindowPlacementRect` uses native monitor coordinates.
+- `MeasureCompactWindow` measures the wrapped tabs and scrollbar. `SaveWindowDefault` records work-area offsets. `RestoreWindowDefault` and `KeepMainWindowOnScreen` use `FitFrameToWorkArea` to keep the entire frame visible. `ReportSelectionCallback` clears a selected row on release while preserving other Log selections.
 - `PowerPilot_PlanProcessPowerApi.pb` - Windows power APIs, `powercfg` plan management, managed-plan install/apply logic, process sampling, and EcoQoS throttling.
-- `PowerPilot_ThemeAndPopups.pb` draws native tab captions with `PaintPanelTabs` and rounded page and section borders with `PaintTabSurface`. It also handles UI scaling, popup themes and view refresh.
+- `PowerPilot_ThemeAndPopups.pb` draws tabs, section borders and field outlines. `ApplyColorPalette` sets the colors. `PaintReportRow` shares the selection and alternating row colors between Plans and the virtual Log.
 - `PowerPilot_DisplayAndGraph.pb` - PowerPilot Log preview, Overview panels, Power Use details, Battery display refresh, and Battery Graph canvas drawing.
 - `PowerPilot_ProcessHandlingCanvas.pb` - Custom Process Handling table drawing, hit testing, action checkbox display, observed status display, divider row, and wheel scrolling.
 
